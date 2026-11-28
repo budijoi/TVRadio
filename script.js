@@ -705,6 +705,13 @@
     render();
   }
 
+  function scanScopeStation(s) {
+    // Ruang lingkup Scan Ulang: negara + kategori yang sedang aktif.
+    // EXCLUDE / offline / riwayat buffer sengaja tidak dipakai di sini.
+    return s.type === page &&
+      (!countryFilters.length || countryFilters.includes(String(s.country || '').toUpperCase())) &&
+      matchesFilter(s, pageFilter);
+  }
   function visibleStation(s) {
     if (isExcluded(s)) return false;
     // TV hanya menampilkan kanal yang sudah terukur <5 detik; kanal belum
@@ -1365,7 +1372,7 @@
     scanIndex = 0;
     setScanButtonsBusy(owner);
     toast(full
-      ? `Scan ulang penuh ${scanQueue.length} kanal (termasuk EXCLUDE)…`
+      ? `Scan ulang ${scanQueue.length} kanal pada negara/kategori aktif (termasuk EXCLUDE)…`
       : `Mulai scan ${scanQueue.length} kanal (melewati yang sudah discan)…`);
     setScanMode(isTv);
     if (isTv) { renderScanList(); updateScanProgress(); }
@@ -1381,9 +1388,10 @@
   }
   function startFullScan() {
     if (scanning) { stopScan('Scan dihentikan'); return; }
-    // Scan ulang menyeluruh: abaikan filter, status lama, buffer lama, dan EXCLUDE.
-    const items = stations.filter((s) => s.type === page);
-    if (!items.length) { toast('Tidak ada kanal untuk discan ulang'); return; }
+    // Tetap pada negara + kategori aktif, tapi kembalikan kanal EXCLUDE dan
+    // hapus penilaian lama sebelum memindai ulang semuanya dalam scope itu.
+    const items = stations.filter(scanScopeStation);
+    if (!items.length) { toast('Tidak ada kanal pada negara/kategori ini untuk discan ulang'); return; }
     clearScanVerdicts(items);
     beginScan(items, true, rescanBtn);
   }

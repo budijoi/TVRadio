@@ -1,7 +1,7 @@
 # TVRadioID
 
 [![Build APK and AppImage](https://github.com/budijoi/TVRadio/actions/workflows/build.yml/badge.svg)](https://github.com/budijoi/TVRadio/actions/workflows/build.yml)
-[![Version](https://img.shields.io/badge/version-1.8-blue.svg)](https://github.com/budijoi/TVRadio/releases)
+[![Version](https://img.shields.io/badge/version-1.9-blue.svg)](https://github.com/budijoi/TVRadio/releases)
 [![License: MIT](https://img.shields.io/badge/license-MIT-green.svg)](LICENSE)
 
 **Gratis 100%** — streaming **TV & radio live** Indonesia dan internasional.
@@ -30,14 +30,14 @@ Repo GitHub: **https://github.com/budijoi/TVRadio**
 
 ## Unduh
 
-Versi terbaru: **1.8** — Android `versionCode 9`, macOS `CFBundleVersion 9`.
+Versi terbaru: **1.9** — Android `versionCode 10`, macOS `CFBundleVersion 10`.
 
 | Platform | File | Catatan |
 | --- | --- | --- |
 | Browser | [Buka `index.html`](index.html) | Bisa juga diaktifkan lewat GitHub Pages |
-| Android | [`TVRadioID-1.8.apk`](unduh/TVRadioID-1.8.apk) | WebView signed, min SDK 21, target SDK 35 |
-| macOS | [`TVRadioID-1.8.dmg`](unduh/TVRadioID-1.8.dmg) | `.app` ringan, ad-hoc signed |
-| Linux | [GitHub Releases](https://github.com/budijoi/TVRadio/releases) | `TVRadioID-1.8-x86_64.AppImage` dibuat oleh GitHub Actions |
+| Android | [`TVRadioID-1.9.apk`](unduh/TVRadioID-1.9.apk) | WebView signed, min SDK 21, target SDK 35 |
+| macOS | [`TVRadioID-1.9.dmg`](unduh/TVRadioID-1.9.dmg) | `.app` ringan, ad-hoc signed |
+| Linux | [GitHub Releases](https://github.com/budijoi/TVRadio/releases) | `TVRadioID-1.9-x86_64.AppImage` dibuat oleh GitHub Actions |
 
 Semua rilis dan artifact build juga bisa dicek di tab [Releases](https://github.com/budijoi/TVRadio/releases).
 
@@ -50,11 +50,11 @@ cd unduh
 shasum -a 256 -c SHA256SUMS
 ```
 
-Hash versi 1.8:
+Hash versi 1.9:
 
 ```text
-8b255879558b5853e1178429c1d0b1921136cfec56d88c068358ef9667575dca  TVRadioID-1.8.apk
-c1a676d180b14c1ad8e0bcdd88c56f967424c24ce0cbc28c406cbb00a33ae719  TVRadioID-1.8.dmg
+0a91b2f4daa5400dc32ef23f48fc789be80992c2bef93a9b8283d8052d79af26  TVRadioID-1.9.apk
+3ee7ba81323c15f6ce36792d865903b62dec90ab5d02cb1ad7a89fef461e293a  TVRadioID-1.9.dmg
 ```
 
 ---
@@ -101,7 +101,7 @@ Navigasi:
 Ada dua tombol di panel pengaturan:
 
 - **🔍 Scan Kanal** — memindai kanal baru pada kategori/filter aktif yang belum pernah discan.
-- **♻️ Scan Ulang** — scan ulang menyeluruh untuk semua kanal di halaman saat ini. Filter aktif, status offline, buffered lama, dan daftar **EXCLUDE** diabaikan; penilaian lama dihapus lebih dulu supaya setiap kanal diuji ulang dari awal. Tombol ini juga tersedia di `radio.html`.
+- **♻️ Scan Ulang** — scan ulang semua kanal yang sedang terlihat berdasarkan **negara + kategori aktif** (pada `radio.html`, negara berasal dari dropdown **Negara**; pada `tv.html`, kategori dari select **Kategori**). Kanal yang sebelumnya masuk **EXCLUDE**, ditandai offline, atau punya buffer lama ikut diuji ulang dalam scope tersebut. Filter negara/kategori tidak diubah; hanya penilaian lamanya yang dihapus. Tombol ini tersedia di kedua halaman.
 
 Mode tampilan scan:
 
@@ -114,7 +114,7 @@ Aturan scan:
 - Kanal yang mencapai **10 detik** tanpa gambar otomatis masuk **EXCLUDE** dan hilang dari daftar.
 - Timeout jaringan hls.js dipangkas ke ~3–4 detik saat scan; hanya **1 alternatif** stream yang dicoba.
 - Daftar TV hanya menampilkan kanal dengan **buffer <5 detik**.
-- Hasil scan disimpan di `localStorage` (`tvradio_buffer_stats`, `tvradio_offline_marks`, `tvradio_exclude_geo`). Klik **♻️ Scan Ulang** untuk mereset ketiganya sebelum memindai ulang.
+- Hasil scan disimpan di `localStorage` (`tvradio_buffer_stats`, `tvradio_offline_marks`, `tvradio_exclude_geo`). Klik **♻️ Scan Ulang** untuk mereset ketiganya hanya pada kanal dalam negara/kategori aktif, lalu memindainya ulang.
 
 ### Lainnya
 
@@ -183,7 +183,7 @@ python3 make_pages.py
 ### Android APK
 
 Package: `com.apahudi.tvradio`  
-Versi: `1.8` (`versionCode 9`)
+Versi: `1.9` (`versionCode 10`)
 
 ```bash
 export ANDROID_HOME=/path/to/android-sdk
@@ -202,7 +202,7 @@ Skrip menyalin file web terbaru ke `android/assets/www/`, lalu menandatangani AP
 
 ```bash
 adb connect <IP-TV>:5555
-adb install -r unduh/TVRadioID-1.8.apk
+adb install -r unduh/TVRadioID-1.9.apk
 ```
 
 ### AppImage Linux x86_64
