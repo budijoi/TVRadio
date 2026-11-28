@@ -1,7 +1,7 @@
 # TVRadioID
 
 [![Build APK and AppImage](https://github.com/budijoi/TVRadio/actions/workflows/build.yml/badge.svg)](https://github.com/budijoi/TVRadio/actions/workflows/build.yml)
-[![Version](https://img.shields.io/badge/version-1.7-blue.svg)](https://github.com/budijoi/TVRadio/releases)
+[![Version](https://img.shields.io/badge/version-1.8-blue.svg)](https://github.com/budijoi/TVRadio/releases)
 [![License: MIT](https://img.shields.io/badge/license-MIT-green.svg)](LICENSE)
 
 **Gratis 100%** — streaming **TV & radio live** Indonesia dan internasional.
@@ -30,14 +30,14 @@ Repo GitHub: **https://github.com/budijoi/TVRadio**
 
 ## Unduh
 
-Versi terbaru: **1.7** — Android `versionCode 8`, macOS `CFBundleVersion 8`.
+Versi terbaru: **1.8** — Android `versionCode 9`, macOS `CFBundleVersion 9`.
 
 | Platform | File | Catatan |
 | --- | --- | --- |
 | Browser | [Buka `index.html`](index.html) | Bisa juga diaktifkan lewat GitHub Pages |
-| Android | [`TVRadioID-1.7.apk`](unduh/TVRadioID-1.7.apk) | WebView signed, min SDK 21, target SDK 35 |
-| macOS | [`TVRadioID-1.7.dmg`](unduh/TVRadioID-1.7.dmg) | `.app` ringan, ad-hoc signed |
-| Linux | [GitHub Releases](https://github.com/budijoi/TVRadio/releases) | `TVRadioID-1.7-x86_64.AppImage` dibuat oleh GitHub Actions |
+| Android | [`TVRadioID-1.8.apk`](unduh/TVRadioID-1.8.apk) | WebView signed, min SDK 21, target SDK 35 |
+| macOS | [`TVRadioID-1.8.dmg`](unduh/TVRadioID-1.8.dmg) | `.app` ringan, ad-hoc signed |
+| Linux | [GitHub Releases](https://github.com/budijoi/TVRadio/releases) | `TVRadioID-1.8-x86_64.AppImage` dibuat oleh GitHub Actions |
 
 Semua rilis dan artifact build juga bisa dicek di tab [Releases](https://github.com/budijoi/TVRadio/releases).
 
@@ -50,11 +50,11 @@ cd unduh
 shasum -a 256 -c SHA256SUMS
 ```
 
-Hash versi 1.7:
+Hash versi 1.8:
 
 ```text
-3e23c163da2a3ba9c803a0759b346a8a043ea7101e9cbc98c181b93b98d6d4c1  TVRadioID-1.7.apk
-c716766394259f9770001d0daabf3888ac7a0934ef3069c54486d9d79e44de7e  TVRadioID-1.7.dmg
+8b255879558b5853e1178429c1d0b1921136cfec56d88c068358ef9667575dca  TVRadioID-1.8.apk
+c1a676d180b14c1ad8e0bcdd88c56f967424c24ce0cbc28c406cbb00a33ae719  TVRadioID-1.8.dmg
 ```
 
 ---
@@ -96,9 +96,14 @@ Navigasi:
 - Floating player dengan play/stop, volume, dan status ringkas.
 - Favorit tersimpan di browser dan bisa difilter lewat kategori **★ Favorit**.
 
-### Scan kanal TV
+### Scan kanal TV & Radio
 
-Scan berjalan berurutan pada kategori/filter aktif dengan dua mode:
+Ada dua tombol di panel pengaturan:
+
+- **🔍 Scan Kanal** — memindai kanal baru pada kategori/filter aktif yang belum pernah discan.
+- **♻️ Scan Ulang** — scan ulang menyeluruh untuk semua kanal di halaman saat ini. Filter aktif, status offline, buffered lama, dan daftar **EXCLUDE** diabaikan; penilaian lama dihapus lebih dulu supaya setiap kanal diuji ulang dari awal. Tombol ini juga tersedia di `radio.html`.
+
+Mode tampilan scan:
 
 - **Preview kecil** — progress bar, daftar kanal, dan video preview kecil.
 - **Tanpa preview** — hanya progress bar + nama kanal; audio dimatikan saat scan.
@@ -109,12 +114,12 @@ Aturan scan:
 - Kanal yang mencapai **10 detik** tanpa gambar otomatis masuk **EXCLUDE** dan hilang dari daftar.
 - Timeout jaringan hls.js dipangkas ke ~3–4 detik saat scan; hanya **1 alternatif** stream yang dicoba.
 - Daftar TV hanya menampilkan kanal dengan **buffer <5 detik**.
-- Hasil scan disimpan di `localStorage` (`tvradio_buffer_stats`).
+- Hasil scan disimpan di `localStorage` (`tvradio_buffer_stats`, `tvradio_offline_marks`, `tvradio_exclude_geo`). Klik **♻️ Scan Ulang** untuk mereset ketiganya sebelum memindai ulang.
 
 ### Lainnya
 
 - **Filter & urut**: nama/kota/provinsi, kategori, multi-negara, sembunyikan offline/geo-block, urut TV berdasarkan Nama/Lokasi/Kategori.
-- **Alternatif stream otomatis** saat gagal, stall, geo-block, atau CORS.
+- **Alternatif stream otomatis** saat gagal, stall, geo-block, atau CORS, termasuk kandidat dari [Free-TV/IPTV](https://raw.githubusercontent.com/Free-TV/IPTV/master/playlist.m3u8).
 - **13 kanal event olahraga kurasi**: F1, UCL, ACL, MotoGP, FIFA World Cup, Olympic, NBA, NFL, Tenis, Golf, Cricket, Volleyball, dan Sepak Bola Indonesia. Memakai kanal olahraga yang sudah ada dengan beberapa URL alternatif, mengikuti jadwal sumber — bukan siaran event 24/7.
 - **Tema UI**: Default Gelap, Windows 11, Mac OS Tahoe, Ubuntu 26, dan Minimalis.
 - **Donasi**: modal QRIS + nomor DANA, tersedia di header kedua halaman daftar.
@@ -136,7 +141,7 @@ Berdasarkan [`stations.json`](stations.json):
 - TV: TVRI/RRI resmi, iptv-org, IPTV Cat, sumber publik, CODECS.COM.
 - Radio Indonesia: RRI, IPTV Cat.
 - Radio internasional: [Radio-Browser](https://www.radio-browser.info/) — top voted, hidebroken, per negara.
-- Alternatif runtime: playlist IPTV publik.
+- Alternatif runtime: [Free-TV/IPTV `playlist.m3u8`](https://raw.githubusercontent.com/Free-TV/IPTV/master/playlist.m3u8) — terdaftar di `script.js` sebagai `ALT_SOURCES` dan dipakai untuk kandidat stream alternatif saat kanal utama gagal, stall, atau geo-block.
 
 ### Kategori
 
@@ -178,7 +183,7 @@ python3 make_pages.py
 ### Android APK
 
 Package: `com.apahudi.tvradio`  
-Versi: `1.7` (`versionCode 8`)
+Versi: `1.8` (`versionCode 9`)
 
 ```bash
 export ANDROID_HOME=/path/to/android-sdk
@@ -197,7 +202,7 @@ Skrip menyalin file web terbaru ke `android/assets/www/`, lalu menandatangani AP
 
 ```bash
 adb connect <IP-TV>:5555
-adb install -r unduh/TVRadioID-1.7.apk
+adb install -r unduh/TVRadioID-1.8.apk
 ```
 
 ### AppImage Linux x86_64
