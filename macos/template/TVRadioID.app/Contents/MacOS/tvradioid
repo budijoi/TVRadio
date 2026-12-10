@@ -1,0 +1,4 @@
+#!/bin/sh
+# TVRadioID: buka bundel web yang ikut terpasang di aplikasi.
+CONTENTS="$(cd "$(dirname "$0")/.." && pwd)"
+exec /usr/bin/open "$CONTENTS/Resources/www/index.html"

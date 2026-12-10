@@ -1,0 +1,293 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <title>Unduh Aplikasi | TVRadioID</title>
+  <meta name="description" content="Unduh TVRadioID untuk Android (APK), Linux (DEB/AppImage), dan macOS (DMG). Versi terbaru dan ukuran file dari repositori resmi GitHub." />
+  <meta name="theme-color" media="(prefers-color-scheme: light)" content="#f6f6f4" />
+  <meta name="theme-color" media="(prefers-color-scheme: dark)" content="#121110" />
+  <script>try{var m=localStorage.getItem('tvradio_color_mode');if(m!=='dark'&&m!=='light'){var o=localStorage.getItem('tvradio_theme');m=(o==='dark'||o==='ubuntu')?'dark':(window.matchMedia&&matchMedia('(prefers-color-scheme: dark)').matches?'dark':'light');}if(m==='dark')document.documentElement.classList.add('dark');}catch(e){}</script>
+  <style>
+    :root{color-scheme:light;--bg:#f6f6f4;--surface:#fff;--surface-2:#f3f1ec;--border:#e4e1da;--text:#1c1917;--muted:#6f6a63;--accent:#ea580c;--accent-strong:#c2410c;--accent-soft:#fff2e8;--card:var(--surface);--line:var(--border);--line-soft:var(--border);--shadow:0 1px 2px rgba(28,25,23,.06);--radius:18px}
+    html.dark{color-scheme:dark;--bg:#121110;--surface:#1e1d1b;--surface-2:#282623;--border:#37342f;--text:#f5f3f0;--muted:#a8a29e;--accent-soft:#38220f;--shadow:0 1px 2px rgba(0,0,0,.35)}
+    *{box-sizing:border-box;margin:0;padding:0}
+    body{min-height:100vh;font-family:system-ui,-apple-system,"Segoe UI",Roboto,"Helvetica Neue",Arial,sans-serif;color:var(--text);background:var(--bg);display:flex;flex-direction:column}
+    [hidden]{display:none!important}
+    :focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+    .theme-toggle-btn{display:inline-flex;align-items:center;justify-content:center;width:42px;height:42px;min-width:42px;padding:0;border-radius:12px;border:1px solid var(--border);background:var(--surface);color:var(--text);cursor:pointer}
+    .theme-toggle-btn:hover{border-color:var(--accent);color:var(--accent)}
+    .theme-toggle-btn .icon-sun{display:none}
+    html.dark .theme-toggle-btn .icon-sun{display:block}
+    html.dark .theme-toggle-btn .icon-moon{display:none}
+    .bottom-nav{position:fixed;left:0;right:0;bottom:0;z-index:90;display:none;background:color-mix(in srgb,var(--surface) 92%,transparent);-webkit-backdrop-filter:blur(12px);backdrop-filter:blur(12px);border-top:1px solid var(--border);padding-bottom:env(safe-area-inset-bottom,0px)}
+    .bottom-nav-item{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px;min-height:60px;min-width:0;padding:.45rem .25rem;color:var(--muted);font-size:.68rem;font-weight:600;text-decoration:none}
+    .bottom-nav-item svg{width:22px;height:22px;flex:0 0 auto}
+    .bottom-nav-item:hover{color:var(--text)}
+    .bottom-nav-item.active{color:var(--accent)}
+    @media(max-width:719px){.bottom-nav{display:grid;grid-template-columns:repeat(4,minmax(0,1fr))}body{padding-bottom:calc(62px + env(safe-area-inset-bottom,0px))}}
+    @media(prefers-reduced-motion:reduce){*,*::before,*::after{animation-duration:.01ms!important;animation-iteration-count:1!important;transition-duration:.01ms!important;scroll-behavior:auto!important}}
+    a{color:inherit;text-decoration:none}
+
+
+    .topbar{position:sticky;top:0;z-index:80;width:100%;max-width:1120px;margin:0 auto;padding:.65rem 16px;display:flex;align-items:center;justify-content:space-between;gap:1rem;font-size:.85rem;background:color-mix(in srgb,var(--bg) 82%,transparent);-webkit-backdrop-filter:blur(12px);backdrop-filter:blur(12px);border-bottom:1px solid var(--border)}
+    .topbar a{color:var(--muted);font-weight:700;letter-spacing:.02em;display:inline-flex;align-items:center;min-height:44px}
+    .topbar a:hover{color:var(--accent)}
+    .mini-brand{font-family:inherit;font-weight:700;font-size:1rem;letter-spacing:-.03em}
+    .mini-brand span{color:var(--accent)}
+    .top-actions{display:flex;align-items:center;gap:.75rem}
+
+    .wrap{flex:1;width:100%;max-width:1120px;margin:0 auto;padding:1.5rem 16px 3.5rem}
+    .masthead{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:1rem 2rem;align-items:end;padding-bottom:1.25rem;border-bottom:1px solid var(--border)}
+    .kicker{grid-column:1/-1;font-size:.68rem;font-weight:700;letter-spacing:.16em;text-transform:uppercase;color:var(--muted)}
+    .kicker::before{content:"";display:inline-block;width:2.4rem;height:2px;margin-right:.65rem;vertical-align:middle;background:var(--accent)}
+    .brand{font-family:inherit;font-size:clamp(3rem,8vw,6.2rem);font-weight:700;line-height:.86;letter-spacing:-.065em}
+    .brand span{color:var(--accent)}
+    .lede{max-width:46ch;color:var(--muted);font-size:.92rem;line-height:1.65}
+    .issue{border-left:1px solid var(--line);padding-left:.85rem;font-size:.68rem;font-weight:700;letter-spacing:.14em;text-transform:uppercase;color:var(--muted);white-space:nowrap}
+
+    .notice{display:grid;grid-template-columns:56px minmax(0,1fr);gap:1rem;align-items:start;margin:1.5rem 0;padding:1.25rem;background:var(--card);border:1px solid var(--border);border-radius:18px;box-shadow:var(--shadow)}
+    .notice-num{font-family:inherit;font-size:2rem;font-weight:700;letter-spacing:-.05em;color:var(--accent);line-height:1}
+    .notice strong{display:block;font-family:inherit;font-size:1rem;letter-spacing:-.02em}
+    .notice p{margin-top:.35rem;color:var(--muted);font-size:.84rem;line-height:1.65}
+
+    .platforms{display:grid;grid-template-columns:1fr;gap:1rem}
+    .card{position:relative;display:flex;flex-direction:column;gap:1rem;padding:1.5rem;background:var(--card);border:1px solid var(--border);border-radius:20px;box-shadow:var(--shadow);transition:background .18s ease,border-color .18s ease,transform .18s ease}
+    
+    .card:hover{background:var(--accent-soft);border-color:var(--accent);transform:translateY(-2px)}
+    .card-head{display:flex;align-items:center;gap:.9rem}
+    .card-num{font-family:inherit;font-size:2rem;font-weight:700;letter-spacing:-.05em;color:var(--accent);line-height:1}
+    
+    .card-title{font-family:inherit;font-size:1.2rem;font-weight:700;letter-spacing:-.03em}
+    .card-sub{font-size:.76rem;color:var(--muted);margin-top:.15rem}
+    
+    .card-body{display:flex;flex-direction:column;gap:.85rem;margin-top:auto}
+    .version-box{padding:.85rem 1rem;border:1px solid var(--border);border-radius:14px;background:var(--surface-2)}
+    
+    .version-line{display:flex;align-items:baseline;justify-content:space-between;gap:.5rem;flex-wrap:wrap}
+    .version{font-family:inherit;font-size:1.5rem;font-weight:700;letter-spacing:-.04em}
+    .version small{font-size:.74rem;font-weight:600;color:var(--muted)}
+    
+    .size{font-size:.84rem;color:var(--accent-strong);font-weight:700}
+    
+    .file-name{font-size:.7rem;color:var(--muted);margin-top:.35rem;word-break:break-all}
+    
+    .btn-row{display:flex;flex-wrap:wrap;gap:.5rem}
+    .btn{display:inline-flex;align-items:center;justify-content:center;min-height:52px;padding:.7rem .95rem;border:1px solid var(--border);border-radius:14px;font-weight:700;font-size:.86rem;transition:background .15s ease,border-color .15s ease,color .15s ease}
+    .btn:hover{border-color:var(--accent)}
+    .btn-primary{background:var(--accent);color:#fff;border-color:var(--accent)}
+    .btn-primary:hover{background:var(--accent-strong);border-color:var(--accent-strong)}
+    .btn-secondary{background:var(--surface);color:var(--text)}
+    
+    .instructions{font-size:.76rem;color:var(--muted);line-height:1.65}
+    
+    .instructions code{display:inline-block;padding:.12rem .35rem;border:1px solid var(--border);border-radius:6px;background:var(--surface-2);font-size:.72rem;word-break:break-all}
+    
+    .hash{font-size:.68rem;color:var(--muted);word-break:break-all}
+    
+    .empty{color:var(--muted);font-size:.84rem;font-style:italic;padding:1rem 0}
+
+    .section-head{display:flex;align-items:baseline;justify-content:space-between;gap:1rem;margin:2.25rem 0 1rem;border-bottom:1px solid var(--border);padding-bottom:.65rem;flex-wrap:wrap}
+    .section-title{font-family:inherit;font-size:1.35rem;font-weight:700;letter-spacing:-.03em}
+    .section-note{font-size:.7rem;color:var(--muted);letter-spacing:.1em;text-transform:uppercase}
+    details.history{border:1px solid var(--border);border-radius:18px;background:var(--card);overflow:hidden}
+    details.history summary{cursor:pointer;padding:1rem 1.2rem;font-weight:700;font-size:.88rem;min-height:48px}
+    details.history[open] summary{border-bottom:1px solid var(--border)}
+    .history-body{padding:1rem 1.2rem;overflow:auto}
+    table{width:100%;border-collapse:collapse;font-size:.76rem;min-width:600px}
+    th,td{text-align:left;padding:.55rem .7rem;border-bottom:1px solid var(--border)}
+    th{color:var(--muted);font-weight:700;text-transform:uppercase;letter-spacing:.08em;font-size:.68rem}
+    td a{color:var(--accent);text-decoration:none;font-weight:700}
+    .footnote{margin-top:1.5rem;color:var(--muted);font-size:.76rem;line-height:1.65}
+    .footnote a{color:var(--accent);text-decoration:none}
+    footer{padding:1.25rem;border-top:1px solid var(--border);color:var(--muted);font-size:.76rem;text-align:center}
+    @media(min-width:720px){.topbar{padding-left:24px;padding-right:24px}.wrap{padding-left:24px;padding-right:24px}}
+    @media(min-width:960px){.platforms{grid-template-columns:repeat(3,minmax(0,1fr))}}
+    @media(max-width:560px){
+      .topbar{padding:1rem}
+      .btn-row{flex-direction:column}.btn-row .btn{width:100%}
+      .masthead{grid-template-columns:1fr;gap:1rem}
+      .brand{font-size:clamp(2.8rem,14vw,4.4rem)}
+      .issue{border-left:0;border-top:1px solid var(--line);padding:.5rem 0 0}
+      .notice{grid-template-columns:40px minmax(0,1fr);padding:1rem}
+      .card{padding:1.25rem}
+    }
+  </style>
+  <link rel="stylesheet" href="compact.css?v=2" />
+</head>
+<body>
+  <header class="topbar">
+    <a href="index.html">← Beranda</a>
+    <span class="mini-brand">TV<span>Radio</span>ID</span>
+    <div class="top-actions">
+      <button type="button" class="theme-toggle-btn" data-theme-toggle aria-label="Mode terang — ketuk untuk mode gelap" aria-pressed="false" title="Mode terang">
+        <svg class="icon-moon" viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/></svg>
+        <svg class="icon-sun" viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M4.93 19.07l1.41-1.41M17.66 6.34l1.41-1.41"/></svg>
+      </button>
+      <a href="https://github.com/budijoi/TVRadio/tree/main/Unduh" target="_blank" rel="noopener">GitHub ↗</a>
+    </div>
+  </header>
+
+  <main class="wrap">
+    <div class="masthead">
+      <div class="kicker">unduhan resmi · satu sumber</div>
+      <div class="brand">Unduh <span>Aplikasi</span></div>
+      <p class="lede" id="latest-summary">Versi terbaru sedang dimuat…</p>
+      <div class="issue">04 / 04 · tvradioid</div>
+    </div>
+
+    <section class="notice" role="note">
+      <span class="notice-num" aria-hidden="true">01</span>
+      <div>
+        <strong>Belum rilis resmi di Play Store &amp; App Store</strong>
+        <p>TVRadioID saat ini <b>belum diluncurkan secara resmi</b> di Google Play Store maupun Apple App Store. Satu-satunya sumber unduhan resmi adalah repositori GitHub proyek ini. Periksa juga checksum SHA256 sebelum memasang.</p>
+      </div>
+    </section>
+
+    <section class="notice" role="note">
+      <span class="notice-num" aria-hidden="true">02</span>
+      <div>
+        <strong>Windows tidak akan pernah dirilis</strong>
+        <p>Tidak akan ada paket Windows (<code>.exe</code>, <code>.msi</code>, atau <code>.appx</code>). TVRadioID hanya dirilis untuk <b>Android</b>, <b>Linux</b>, dan <b>macOS</b>. Di Windows, buka situs ini lewat browser; tidak ada rencana rilis native.</p>
+      </div>
+    </section>
+
+    <section class="platforms" aria-label="Pilihan unduhan per platform">
+      <article class="card" id="card-android">
+        <div class="card-head">
+          <span class="card-num" aria-hidden="true">03</span>
+          <div><div class="card-title">Android</div><div class="card-sub">File APK · Android 5.0+</div></div>
+        </div>
+        <div class="card-body">Memuat data versi…</div>
+      </article>
+
+      <article class="card" id="card-linux">
+        <div class="card-head">
+          <span class="card-num" aria-hidden="true">04</span>
+          <div><div class="card-title">Linux</div><div class="card-sub">File DEB / AppImage</div></div>
+        </div>
+        <div class="card-body">Memuat data versi…</div>
+      </article>
+
+      <article class="card" id="card-macos">
+        <div class="card-head">
+          <span class="card-num" aria-hidden="true">05</span>
+          <div><div class="card-title">macOS</div><div class="card-sub">File DMG · macOS 11+</div></div>
+        </div>
+        <div class="card-body">Memuat data versi…</div>
+      </article>
+    </section>
+
+    <div class="section-head">
+      <h2 class="section-title">Riwayat versi &amp; checksum</h2>
+      <span class="section-note">data dari GitHub</span>
+    </div>
+    <details class="history">
+      <summary>Lihat semua file yang tersedia</summary>
+      <div class="history-body" id="history-body">Memuat…</div>
+    </details>
+
+    <p class="footnote">
+      Sumber data: <a href="https://github.com/budijoi/TVRadio/tree/main/Unduh" target="_blank" rel="noopener">github.com/budijoi/TVRadio/Unduh</a><br />
+      Info versi dan ukuran disegarkan otomatis dari GitHub saat halaman dibuka. Windows tidak akan pernah dirilis — hanya Android, Linux, dan macOS.
+    </p>
+  </main>
+
+  <footer>By ApahUdi © 2026</footer>
+  <nav class="bottom-nav" aria-label="Navigasi utama">
+    <a class="bottom-nav-item" href="index.html"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 9l9-7 9 7v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/><polyline points="9 22 9 12 15 12 15 22"/></svg><span>Beranda</span></a>
+    <a class="bottom-nav-item" href="tv.html"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="2" y="7" width="20" height="14" rx="2"/><polyline points="17 2 12 7 7 2"/></svg><span>TV</span></a>
+    <a class="bottom-nav-item" href="radio.html"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="2"/><path d="M4.93 19.07a10 10 0 0 1 0-14.14"/><path d="M7.76 16.24a6 6 0 0 1 0-8.49"/><path d="M16.24 7.76a6 6 0 0 1 0 8.49"/><path d="M19.07 4.93a10 10 0 0 1 0 14.14"/></svg><span>Radio</span></a>
+    <a class="bottom-nav-item active" href="download.html" aria-current="page"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg><span>Unduh</span></a>
+  </nav>
+
+  <script src="downloads.js"></script>
+  <script src="downloads-ui.js"></script>
+  <script src="channel-source.js?v=5"></script>
+  <script src="extras.js?v=3"></script>
+  <script>
+  (() => {
+    'use strict';
+    const D = window.TVRadioDownloads;
+    function applyColorMode(mode, save) {
+      const dark = mode === 'dark';
+      document.documentElement.classList.toggle('dark', dark);
+      document.querySelectorAll('[data-theme-toggle]').forEach((btn) => {
+        btn.setAttribute('aria-pressed', String(dark));
+        btn.setAttribute('aria-label', dark ? 'Mode gelap aktif — ketuk untuk mode terang' : 'Mode terang aktif — ketuk untuk mode gelap');
+        btn.title = dark ? 'Mode gelap' : 'Mode terang';
+      });
+      if (save) try { localStorage.setItem('tvradio_color_mode', dark ? 'dark' : 'light'); } catch (e) {}
+    }
+    applyColorMode(document.documentElement.classList.contains('dark') ? 'dark' : 'light', false);
+    document.querySelectorAll('[data-theme-toggle]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        applyColorMode(document.documentElement.classList.contains('dark') ? 'light' : 'dark', true);
+      });
+    });
+
+    const NOTES = {
+      android: 'Pasang APK dari sumber ini. Android akan meminta izin <b>Install dari sumber tidak dikenal</b> karena aplikasi belum ada di Play Store.',
+      linux: 'Ubuntu/Debian: <code>sudo apt install ./&lt;nama-file.deb&gt;</code><br>Untuk AppImage: <code>chmod +x file.AppImage</code> lalu jalankan.',
+      macos: 'Buka DMG lalu pindahkan aplikasi ke folder Applications. Jika diblokir Gatekeeper: <b>System Settings → Privacy &amp; Security → Open Anyway</b>.',
+    };
+    const PREFER = { android: 'apk', linux: 'deb', macos: 'dmg' };
+
+    function escapeHtml(value) {
+      return String(value).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+    }
+
+    function renderCard(platform) {
+      const body = document.querySelector(`#card-${platform} .card-body`);
+      const files = D.byPlatform(platform);
+      const pick = files.find(f => f.ext === PREFER[platform]) || files[0];
+      if (!pick) {
+        body.innerHTML = '<p class="empty">Belum ada file untuk platform ini. Paket Linux sedang disiapkan dan akan diunggah ke repositori.</p>';
+        return;
+      }
+      const alternates = files.filter(f => f !== pick && f.version === pick.version);
+      const checksum = pick.sha256
+        ? `<p class="hash" title="${escapeHtml(pick.sha256)}">SHA256: ${escapeHtml(pick.sha256.slice(0, 16))}…</p>`
+        : '<p class="hash">Checksum: lihat SHA256SUMS di repositori</p>';
+      body.innerHTML = `
+        <div class="version-box">
+          <div class="version-line"><span class="version">v${escapeHtml(pick.version)} <small>terbaru</small></span><span class="size">${escapeHtml(pick.sizeLabel || D.sizeLabel(pick.size))}</span></div>
+          <div class="file-name">${escapeHtml(pick.name)}</div>
+        </div>
+        <div class="btn-row">
+          <a class="btn btn-primary" href="${escapeHtml(pick.url)}" download>↓ Unduh ${escapeHtml(pick.ext.toUpperCase())}</a>
+          ${alternates.map(f => `<a class="btn btn-secondary" href="${escapeHtml(f.url)}" download>${escapeHtml(f.ext.toUpperCase())}</a>`).join('')}
+        </div>
+        <p class="instructions">${NOTES[platform]}</p>
+        ${checksum}`;
+    }
+
+    function renderHistory() {
+      const target = document.getElementById('history-body');
+      const files = D.get().files.slice().sort((a, b) =>
+        D.compareVersion(b.version, a.version) || a.platform.localeCompare(b.platform));
+      if (!files.length) { target.textContent = 'Belum ada data.'; return; }
+      target.innerHTML = `<table><thead><tr><th>Platform</th><th>Versi</th><th>Berkas</th><th>Ukuran</th><th>SHA256</th><th></th></tr></thead><tbody>${files.map(f => `
+        <tr><td>${escapeHtml(f.platformLabel)}</td><td>v${escapeHtml(f.version)}</td><td>${escapeHtml(f.name)}</td>
+        <td>${escapeHtml(f.sizeLabel || D.sizeLabel(f.size))}</td>
+        <td class="hash">${f.sha256 ? escapeHtml(f.sha256.slice(0, 12)) + '…' : '—'}</td>
+        <td><a href="${escapeHtml(f.url)}" download>unduh</a></td></tr>`).join('')}</tbody></table>`;
+    }
+
+    function renderSummary() {
+      const latest = D.get().latest || {};
+      const parts = ['android','linux','macos']
+        .filter(p => latest[p])
+        .map(p => `${p === 'macos' ? 'macOS' : p[0].toUpperCase() + p.slice(1)} v${latest[p].version} (${latest[p].sizeLabel || D.sizeLabel(latest[p].size)})`);
+      document.getElementById('latest-summary').textContent = parts.length
+        ? 'Versi terbaru → ' + parts.join('  •  ')
+        : 'Data versi belum tersedia.';
+    }
+
+    function renderAll() { renderSummary(); ['android','linux','macos'].forEach(renderCard); renderHistory(); }
+    renderAll();
+    window.addEventListener('tvradio:downloads', renderAll);
+  })();
+  </script>
+</body>
+</html>

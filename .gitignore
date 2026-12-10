@@ -1,0 +1,12 @@
+# Artefak build & rilis (APK/DEB/DMG diunggah manual ke folder Unduh/)
+__pycache__/
+android/build/
+*.idsig
+android/*.apk
+linux/*.deb
+macos/*.dmg
+tvradio.tar.gz
+
+# Kunci penandatanganan APK — jangan pernah masuk repo publik
+*.keystore
+*.jks

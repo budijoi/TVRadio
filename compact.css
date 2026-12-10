@@ -1,0 +1,4 @@
+/* Layout lama (compact 520px) sudah digantikan design system responsif
+   di style.css: container maks 1120px, mobile-first, bottom navbar <720px.
+   File ini dipertahankan kosong agar daftar aset build (android/linux/macOS)
+   yang menyalin compact.css tetap valid. */

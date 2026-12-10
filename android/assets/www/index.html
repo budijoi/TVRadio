@@ -1,0 +1,287 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <title>TVRadioID | dari apahudi untuk negeri</title>
+  <meta name="theme-color" media="(prefers-color-scheme: light)" content="#f6f6f4" />
+  <meta name="theme-color" media="(prefers-color-scheme: dark)" content="#121110" />
+  <script>try{var m=localStorage.getItem('tvradio_color_mode');if(m!=='dark'&&m!=='light'){var o=localStorage.getItem('tvradio_theme');m=(o==='dark'||o==='ubuntu')?'dark':(window.matchMedia&&matchMedia('(prefers-color-scheme: dark)').matches?'dark':'light');}if(m==='dark')document.documentElement.classList.add('dark');}catch(e){}</script>
+  <style>
+    :root{color-scheme:light;--bg:#f6f6f4;--surface:#fff;--surface-2:#f3f1ec;--border:#e4e1da;--text:#1c1917;--muted:#6f6a63;--accent:#ea580c;--accent-strong:#c2410c;--accent-soft:#fff2e8;--card:var(--surface);--line:var(--border);--line-soft:var(--border);--shadow:0 1px 2px rgba(28,25,23,.06);--radius:18px}
+    html.dark{color-scheme:dark;--bg:#121110;--surface:#1e1d1b;--surface-2:#282623;--border:#37342f;--text:#f5f3f0;--muted:#a8a29e;--accent-soft:#38220f;--shadow:0 1px 2px rgba(0,0,0,.35)}
+    *{box-sizing:border-box;margin:0;padding:0}
+    body{min-height:100vh;font-family:system-ui,-apple-system,"Segoe UI",Roboto,"Helvetica Neue",Arial,sans-serif;color:var(--text);background:var(--bg);display:flex;flex-direction:column}
+    [hidden]{display:none!important}
+    :focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+    .topbar{position:sticky;top:0;z-index:80;width:100%;max-width:1120px;margin:0 auto;padding:.65rem 16px;display:flex;align-items:center;justify-content:space-between;gap:1rem;background:color-mix(in srgb,var(--bg) 82%,transparent);-webkit-backdrop-filter:blur(12px);backdrop-filter:blur(12px)}
+    .mini-brand{font-weight:800;font-size:1.05rem;letter-spacing:-.02em}
+    .mini-brand span{color:var(--accent)}
+    .theme-toggle-btn{display:inline-flex;align-items:center;justify-content:center;width:42px;height:42px;min-width:42px;padding:0;border-radius:12px;border:1px solid var(--border);background:var(--surface);color:var(--text);cursor:pointer}
+    .theme-toggle-btn:hover{border-color:var(--accent);color:var(--accent)}
+    .theme-toggle-btn .icon-sun{display:none}
+    html.dark .theme-toggle-btn .icon-sun{display:block}
+    html.dark .theme-toggle-btn .icon-moon{display:none}
+    .bottom-nav{position:fixed;left:0;right:0;bottom:0;z-index:90;display:none;background:color-mix(in srgb,var(--surface) 92%,transparent);-webkit-backdrop-filter:blur(12px);backdrop-filter:blur(12px);border-top:1px solid var(--border);padding-bottom:env(safe-area-inset-bottom,0px)}
+    .bottom-nav-item{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px;min-height:60px;min-width:0;padding:.45rem .25rem;color:var(--muted);font-size:.68rem;font-weight:600;text-decoration:none}
+    .bottom-nav-item svg{width:22px;height:22px;flex:0 0 auto}
+    .bottom-nav-item:hover{color:var(--text)}
+    .bottom-nav-item.active{color:var(--accent)}
+    @media(max-width:719px){.bottom-nav{display:grid;grid-template-columns:repeat(4,minmax(0,1fr))}body{padding-bottom:calc(62px + env(safe-area-inset-bottom,0px))}}
+    @media(min-width:720px){.topbar{padding:.65rem 24px}}
+    @media(prefers-reduced-motion:reduce){*,*::before,*::after{animation-duration:.01ms!important;animation-iteration-count:1!important;transition-duration:.01ms!important;scroll-behavior:auto!important}}
+    a{color:inherit;text-decoration:none}
+    button,input{font:inherit}
+
+
+    .wrap{width:100%;max-width:1120px;margin:0 auto;flex:1;padding:2rem 16px 3.5rem}
+    .masthead{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:1rem 2rem;align-items:end;padding-bottom:1.25rem;border-bottom:1px solid var(--border)}
+    .kicker{grid-column:1/-1;font-size:.68rem;font-weight:700;letter-spacing:.16em;text-transform:uppercase;color:var(--muted)}
+    .kicker::before{content:"";display:inline-block;width:2.4rem;height:2px;margin-right:.65rem;vertical-align:middle;background:var(--accent)}
+    .brand{font-family:inherit;font-size:clamp(3.3rem,9vw,7.4rem);font-weight:700;line-height:.84;letter-spacing:-.065em}
+    .brand span{color:var(--accent)}
+    .lede{max-width:42ch;font-size:.95rem;color:var(--muted);line-height:1.65}
+    .issue{border-left:1px solid var(--line);padding-left:.85rem;font-size:.68rem;font-weight:700;letter-spacing:.14em;text-transform:uppercase;color:var(--muted);white-space:nowrap}
+
+    .layout{display:grid;grid-template-columns:minmax(280px,.85fr) minmax(0,1.15fr);gap:2.5rem;align-items:start;margin-top:2.5rem}
+    .country-box{padding:1.25rem;background:var(--card);border:1px solid var(--border);border-radius:20px;box-shadow:var(--shadow)}
+    .country-box label{display:block;margin-bottom:.75rem;font-size:.72rem;font-weight:700;letter-spacing:.1em;text-transform:uppercase;color:var(--muted)}
+    .country-toggle{width:100%;min-height:52px;padding:.8rem .9rem;border:1px solid var(--border);border-radius:14px;background:var(--surface-2);color:var(--text);text-align:left;cursor:pointer;font-size:16px;transition:background .18s ease,border-color .18s ease,color .18s ease}
+    .country-toggle:hover{background:var(--accent-soft);border-color:var(--accent);color:var(--accent-strong)}
+    .country-toggle:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+    .country-panel{margin-top:.65rem;border:1px solid var(--border);border-radius:16px;background:var(--card);overflow:hidden}
+    .country-panel[hidden]{display:none}
+    .country-search{width:100%;min-height:48px;padding:.65rem .8rem;border:0;border-bottom:1px solid var(--border);border-radius:0;background:transparent;color:var(--text);font-size:16px}
+    .country-search:focus{outline:none;box-shadow:inset 3px 0 0 var(--accent)}
+    .country-actions{display:flex;gap:1rem;padding:.3rem .75rem;border-bottom:1px solid var(--border);flex-wrap:wrap}
+    .country-actions button{background:none;border:0;color:var(--accent);font-size:.8rem;font-weight:700;cursor:pointer;padding:0;min-height:44px}
+    .country-actions button:hover{text-decoration:underline}
+    .country-list{max-height:240px;overflow:auto;padding:.35rem .6rem}
+    .country-item{display:flex;align-items:center;gap:.55rem;min-height:44px;padding:.35rem .4rem;font-size:.88rem;cursor:pointer;border-radius:10px}
+    .country-item:hover{background:var(--surface-2)}
+    .country-item input{accent-color:var(--accent)}
+
+    .choices{display:grid;grid-template-columns:1fr;gap:.9rem}
+    .choice{display:grid;grid-template-columns:64px minmax(0,1fr) auto;align-items:center;gap:1rem;padding:1.5rem 1.25rem;background:var(--card);border:1px solid var(--border);border-radius:20px;box-shadow:var(--shadow);min-height:64px;transition:background .18s ease,border-color .18s ease,transform .18s ease}
+    .choice:hover,.choice:focus-visible{background:var(--accent-soft);border-color:var(--accent);transform:translateY(-2px)}
+    .choice-num{font-family:inherit;font-size:2.4rem;font-weight:700;letter-spacing:-.05em;color:var(--accent);line-height:1}
+    .choice:hover .sub{color:var(--muted)}
+    .choice .label{display:block;font-family:inherit;font-size:1.6rem;font-weight:700;letter-spacing:-.03em}
+    .choice .sub{display:block;font-size:.78rem;color:var(--muted);margin-top:.15rem}
+    
+    .choice .arrow{font-size:.75rem;font-weight:700;letter-spacing:.1em;text-transform:uppercase}
+
+    .download-strip{display:grid;grid-template-columns:64px minmax(0,1fr) auto;gap:1rem;align-items:start;width:100%;margin-top:1.5rem;padding:1.35rem;background:var(--card);border:1px solid var(--border);border-radius:20px;box-shadow:var(--shadow);transition:background .18s ease,border-color .18s ease,transform .18s ease}
+    .download-strip:hover,.download-strip:focus-visible{background:var(--accent-soft);border-color:var(--accent);transform:translateY(-2px)}
+    .ds-index{font-family:inherit;font-size:2.2rem;font-weight:700;letter-spacing:-.05em;color:var(--accent);line-height:1}
+    .ds-head strong{display:block;font-family:inherit;font-size:1rem;letter-spacing:-.02em}
+    .ds-head small{display:block;margin-top:.15rem;color:var(--muted);font-size:.76rem}
+    .ds-cta{color:var(--accent);font-size:.75rem;font-weight:700;letter-spacing:.08em;text-transform:uppercase;white-space:nowrap}
+    .ds-platforms{display:flex;flex-wrap:wrap;gap:.45rem;margin:.9rem 0 .7rem;grid-column:2/-1}
+    .ds-chip{padding:.4rem .6rem;border:1px solid var(--border);border-radius:999px;background:var(--surface-2);font-size:.72rem}
+    .ds-chip b{color:var(--accent)}
+    .ds-note{grid-column:2/-1;font-size:.7rem;color:var(--muted);line-height:1.55}
+
+    footer{padding:1.25rem 1.25rem 1.5rem;border-top:1px solid var(--border);color:var(--muted);font-size:.76rem;text-align:center}
+    @media(min-width:960px){.country-box{position:sticky;top:84px}}
+    @media(min-width:720px){.wrap{padding-left:24px;padding-right:24px}}
+    @media(max-width:760px){
+      .wrap{padding:2rem 1rem 3rem}
+      .masthead{grid-template-columns:1fr;gap:1rem}
+      .brand{font-size:clamp(3rem,15vw,4.6rem)}
+      .issue{border-left:0;border-top:1px solid var(--line);padding:.55rem 0 0}
+      .layout{grid-template-columns:1fr;gap:2rem;margin-top:2rem}
+      .choice{grid-template-columns:50px minmax(0,1fr) auto;padding:1.25rem 1rem;gap:.75rem}
+      .choice-num{font-size:2rem}
+      .download-strip{grid-template-columns:48px minmax(0,1fr);gap:.75rem;padding:1.1rem}
+      .ds-index{font-size:1.8rem}
+      .ds-cta{grid-column:2;text-align:left}
+      .ds-platforms,.ds-note{grid-column:1/-1}
+    }
+  </style>
+  <link rel="stylesheet" href="compact.css?v=2" />
+</head>
+<body>
+  <header class="topbar">
+    <a class="mini-brand" href="index.html" aria-label="TVRadioID — Beranda">TV<span>Radio</span>ID</a>
+    <button type="button" class="theme-toggle-btn" data-theme-toggle aria-label="Mode terang — ketuk untuk mode gelap" aria-pressed="false" title="Mode terang">
+      <svg class="icon-moon" viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/></svg>
+      <svg class="icon-sun" viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M4.93 19.07l1.41-1.41M17.66 6.34l1.41-1.41"/></svg>
+    </button>
+  </header>
+  <main class="wrap">
+    <div class="masthead">
+      <div class="kicker">dari apahudi untuk negeri · sejak 2026</div>
+      <div class="brand">TV<span>Radio</span>ID</div>
+      <p class="lede">Satu tempat untuk kanal TV dan radio. Pilih negara, lalu langsung tonton atau dengarkan.</p>
+      <div class="issue">01 / 02 · direktori kanal</div>
+    </div>
+
+    <div class="layout">
+      <div class="country-box">
+        <label for="country-toggle">Negara kanal TV / Radio · bisa lebih dari satu</label>
+        <button type="button" class="country-toggle" id="country-toggle" aria-expanded="false">Semua Negara</button>
+        <div class="country-panel" id="country-panel" hidden>
+          <input type="search" class="country-search" id="country-search" placeholder="Cari negara…" aria-label="Cari negara" />
+          <div class="country-actions">
+            <button type="button" id="country-all">Pilih semua tampil</button>
+            <button type="button" id="country-none">Hapus semua</button>
+          </div>
+          <div class="country-list" id="country-list"></div>
+        </div>
+      </div>
+
+      <div class="choices" role="navigation" aria-label="Pilih mode">
+        <a class="choice" id="go-tv" href="tv.html">
+          <span class="choice-num" aria-hidden="true">01</span>
+          <span><span class="label">TV</span><span class="sub">Kanal live, urut berdasarkan nama.</span></span>
+          <span class="arrow">Tonton →</span>
+        </a>
+        <a class="choice" id="go-radio" href="radio.html">
+          <span class="choice-num" aria-hidden="true">02</span>
+          <span><span class="label">RADIO</span><span class="sub">Stasiun dari kota dan provinsi.</span></span>
+          <span class="arrow">Dengar →</span>
+        </a>
+      </div>
+    </div>
+
+    <a class="download-strip" href="download.html" aria-label="Lihat detail unduhan aplikasi TVRadioID">
+      <span class="ds-index" aria-hidden="true">03</span>
+      <span>
+        <span class="ds-head"><strong>Aplikasi TVRadioID</strong><small id="ds-updated">Versi terbaru dimuat dari GitHub…</small></span>
+        <span class="ds-platforms" id="ds-platforms"><span class="ds-chip">Memuat versi &amp; ukuran…</span></span>
+        <span class="ds-note">Belum tersedia resmi di Google Play Store &amp; Apple App Store — unduh langsung dari repositori resmi TVRadioID. Tidak ada rilis Windows.</span>
+      </span>
+      <span class="ds-cta">Detail unduhan →</span>
+    </a>
+  </main>
+  <footer>By ApahUdi © 2026</footer>
+  <nav class="bottom-nav" aria-label="Navigasi utama">
+    <a class="bottom-nav-item active" href="index.html" aria-current="page"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 9l9-7 9 7v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/><polyline points="9 22 9 12 15 12 15 22"/></svg><span>Beranda</span></a>
+    <a class="bottom-nav-item" href="tv.html"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="2" y="7" width="20" height="14" rx="2"/><polyline points="17 2 12 7 7 2"/></svg><span>TV</span></a>
+    <a class="bottom-nav-item" href="radio.html"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="2"/><path d="M4.93 19.07a10 10 0 0 1 0-14.14"/><path d="M7.76 16.24a6 6 0 0 1 0-8.49"/><path d="M16.24 7.76a6 6 0 0 1 0 8.49"/><path d="M19.07 4.93a10 10 0 0 1 0 14.14"/></svg><span>Radio</span></a>
+    <a class="bottom-nav-item" href="download.html"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg><span>Unduh</span></a>
+  </nav>
+  <script src="stations-data.js?v=8"></script>
+  <script src="downloads.js?v=1"></script>
+  <script src="downloads-ui.js?v=1"></script>
+  <script src="channel-source.js?v=5"></script>
+  <script src="extras.js?v=3"></script>
+  <script>
+  (() => {
+
+    // --- Ringkasan unduhan aplikasi (versi & ukuran terbaru) ---
+    const dl = window.TVRadioDownloads;
+    function renderDownloads() {
+      if (!dl) return;
+      const latest = dl.get().latest || {};
+      const chips = document.getElementById('ds-platforms');
+      const updated = document.getElementById('ds-updated');
+      if (!chips) return;
+      const items = ['android', 'linux', 'macos'].filter(p => latest[p]).map(p => {
+        const f = latest[p];
+        const name = p === 'macos' ? 'macOS' : p.charAt(0).toUpperCase() + p.slice(1);
+        return `<span class="ds-chip">${name} <b>v${f.version}</b> · ${f.sizeLabel || dl.sizeLabel(f.size)}</span>`;
+      });
+      chips.innerHTML = items.length ? items.join('') : '<span class="ds-chip">Data unduhan belum tersedia</span>';
+      if (updated) updated.textContent = 'Versi terbaru dari repositori resmi GitHub';
+    }
+    renderDownloads();
+    window.addEventListener('tvradio:downloads', renderDownloads);
+
+    function applyColorMode(mode,save){
+      const dark = mode==='dark';
+      document.documentElement.classList.toggle('dark', dark);
+      document.querySelectorAll('[data-theme-toggle]').forEach(btn=>{
+        btn.setAttribute('aria-pressed', String(dark));
+        btn.setAttribute('aria-label', dark?'Mode gelap aktif — ketuk untuk mode terang':'Mode terang aktif — ketuk untuk mode gelap');
+        btn.title = dark?'Mode gelap':'Mode terang';
+      });
+      if(save) try{localStorage.setItem('tvradio_color_mode', dark?'dark':'light')}catch{}
+    }
+    applyColorMode(document.documentElement.classList.contains('dark')?'dark':'light', false);
+    document.querySelectorAll('[data-theme-toggle]').forEach(btn=>btn.addEventListener('click',()=>{
+      applyColorMode(document.documentElement.classList.contains('dark')?'light':'dark', true);
+    }));
+
+    const toggle = document.getElementById('country-toggle');
+    const panel = document.getElementById('country-panel');
+    const search = document.getElementById('country-search');
+    const list = document.getElementById('country-list');
+    const btnAll = document.getElementById('country-all');
+    const btnNone = document.getElementById('country-none');
+    const tv = document.getElementById('go-tv');
+    const radio = document.getElementById('go-radio');
+    const data = Array.isArray(window.STATIONS_DATA) ? window.STATIONS_DATA : [];
+    const names = new Intl.DisplayNames(['id'], { type: 'region' });
+    const counts = new Map();
+    data.forEach(s => { const c = String(s.country||'').toUpperCase(); if (/^[A-Z]{2}$/.test(c)) counts.set(c, (counts.get(c)||0)+1); });
+    const entries = Array.from(counts.entries()).map(([code,n]) => {
+      let name = code; try { name = names.of(code) || code; } catch {}
+      return {code, name, n};
+    }).sort((a,b)=>a.name.localeCompare(b.name,'id'));
+    let selected = ['ID'];
+    try {
+      const saved = localStorage.getItem('tvradio_country');
+      selected = saved == null || saved === ''
+        ? ['ID']
+        : saved.split(',').map(s => s.trim().toUpperCase()).filter(Boolean);
+    } catch {}
+
+    function renderList() {
+      const q = (search.value || '').toLowerCase().trim();
+      list.innerHTML = '';
+      const frag = document.createDocumentFragment();
+      entries.filter(e => !q || e.name.toLowerCase().includes(q) || e.code.toLowerCase().includes(q)).forEach(e => {
+        const lab = document.createElement('label');
+        lab.className = 'country-item';
+        const cb = document.createElement('input');
+        cb.type = 'checkbox'; cb.value = e.code; cb.checked = selected.includes(e.code);
+        cb.addEventListener('change', () => {
+          if (cb.checked) { if (!selected.includes(e.code)) selected.push(e.code); }
+          else selected = selected.filter(x => x !== e.code);
+          updateLinks();
+        });
+        const span = document.createElement('span');
+        span.textContent = `${e.name} (${e.n})`;
+        lab.append(cb, span);
+        frag.appendChild(lab);
+      });
+      list.appendChild(frag);
+    }
+    function updateLinks() {
+      const val = selected.join(',');
+      if (selected.length === 1) {
+        let label = selected[0];
+        try { label = new Intl.DisplayNames(['id'], { type: 'region' }).of(label) || label; } catch {}
+        toggle.textContent = label;
+      } else {
+        toggle.textContent = selected.length ? `${selected.length} negara dipilih` : 'Semua Negara';
+      }
+      const q = selected.length ? `?country=${encodeURIComponent(val)}` : '';
+      tv.href = 'tv.html' + q;
+      radio.href = 'radio.html' + q;
+      try { localStorage.setItem('tvradio_country', val); } catch {}
+    }
+    toggle.addEventListener('click', () => {
+      const open = panel.hidden;
+      panel.hidden = !open;
+      toggle.setAttribute('aria-expanded', String(open));
+      if (open) { search.focus(); renderList(); }
+    });
+    document.addEventListener('click', (e) => {
+      if (!panel.hidden && !e.target.closest('.country-box')) { panel.hidden = true; toggle.setAttribute('aria-expanded','false'); }
+    });
+    search.addEventListener('input', renderList);
+    btnAll.addEventListener('click', () => {
+      const q = (search.value || '').toLowerCase().trim();
+      entries.filter(e => !q || e.name.toLowerCase().includes(q) || e.code.toLowerCase().includes(q)).forEach(e => { if (!selected.includes(e.code)) selected.push(e.code); });
+      renderList(); updateLinks();
+    });
+    btnNone.addEventListener('click', () => { selected = []; renderList(); updateLinks(); });
+    renderList();
+    updateLinks();
+  })();
+  </script>
+</body>
+</html>

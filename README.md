@@ -1,271 +1,167 @@
 # TVRadioID
 
-[![Build APK and AppImage](https://github.com/budijoi/TVRadio/actions/workflows/build.yml/badge.svg)](https://github.com/budijoi/TVRadio/actions/workflows/build.yml)
-[![Version](https://img.shields.io/badge/version-1.9-blue.svg)](https://github.com/budijoi/TVRadio/releases)
-[![License: MIT](https://img.shields.io/badge/license-MIT-green.svg)](LICENSE)
+**dari apahudi untuk negeri**
 
-**Gratis 100%** — streaming **TV & radio live** Indonesia dan internasional.
-
-TVRadioID adalah aplikasi web statis berbasis **HTML, CSS, dan JavaScript murni** tanpa build step. Bisa dijalankan langsung di browser, dipakai sebagai APK Android WebView, AppImage Linux, atau DMG macOS.
-
-Repo GitHub: **https://github.com/budijoi/TVRadio**
-
----
-
-## Daftar isi
-
-- [Unduh](#unduh)
-- [Halaman](#halaman)
-- [Fitur utama](#fitur-utama)
-- [Isi katalog](#isi-katalog)
-- [Jalankan lokal](#jalankan-lokal)
-- [Update data & halaman](#update-data--halaman)
-- [Build paket](#build-paket)
-- [Struktur proyek](#struktur-proyek)
-- [Format data stasiun](#format-data-stasiun)
-- [Catatan](#catatan)
-- [Lisensi & kredit](#lisensi--kredit)
-
----
-
-## Unduh
-
-Versi terbaru: **1.9** — Android `versionCode 10`, macOS `CFBundleVersion 10`.
-
-| Platform | File | Catatan |
-| --- | --- | --- |
-| Browser | [Buka `index.html`](index.html) | Bisa juga diaktifkan lewat GitHub Pages |
-| Android | [`TVRadioID-1.9.apk`](unduh/TVRadioID-1.9.apk) | WebView signed, min SDK 21, target SDK 35 |
-| macOS | [`TVRadioID-1.9.dmg`](unduh/TVRadioID-1.9.dmg) | `.app` ringan, ad-hoc signed |
-| Linux | [GitHub Releases](https://github.com/budijoi/TVRadio/releases) | `TVRadioID-1.9-x86_64.AppImage` dibuat oleh GitHub Actions |
-
-Semua rilis dan artifact build juga bisa dicek di tab [Releases](https://github.com/budijoi/TVRadio/releases).
-
-### Verifikasi checksum
-
-File checksum ada di [`unduh/SHA256SUMS`](unduh/SHA256SUMS).
-
-```bash
-cd unduh
-shasum -a 256 -c SHA256SUMS
-```
-
-Hash versi 1.9:
-
-```text
-0a91b2f4daa5400dc32ef23f48fc789be80992c2bef93a9b8283d8052d79af26  TVRadioID-1.9.apk
-3ee7ba81323c15f6ce36792d865903b62dec90ab5d02cb1ad7a89fef461e293a  TVRadioID-1.9.dmg
-```
-
----
+Aplikasi/website streaming **Radio & TV live** Indonesia dan internasional. Dibangun dengan HTML/CSS/JS murni (tanpa build step), bisa dijalankan sebagai web statis atau APK Android WebView.
 
 ## Halaman
 
 | Halaman | Fungsi |
 | --- | --- |
-| [`index.html`](index.html) | Beranda glassy: pilih TV/Radio, filter multi-negara, pilih tema UI |
-| [`tv.html`](tv.html) | Daftar channel TV + player fullscreen + scan kanal |
-| [`radio.html`](radio.html) | Daftar stasiun radio + floating player |
+| `index.html` | Beranda/home: tombol glassy **TV** & **RADIO**, pilih **multi-negara**, ringkasan versi & ukuran aplikasi terbaru dengan tautan ke halaman unduh |
+| `radio.html` | Daftar stasiun radio |
+| `tv.html` | Daftar channel TV |
+| `download.html` | Halaman unduh Android (`.apk`), Linux (`.deb`/`.appimage`), macOS (`.dmg`) + riwayat versi, ukuran, dan checksum |
 
-Navigasi:
-
-- Beranda berisi dua kartu besar menuju `tv.html` dan `radio.html`.
-- Di `tv.html` ada tombol **📻 TV → Radio** tepat di samping tombol donasi.
-- Di `radio.html` ada tombol **📺 Radio → TV** tepat di samping tombol donasi.
-- Blok `page-head` sengaja dihilangkan dari kedua halaman daftar agar toolbar lebih ringkas.
-- Filter provinsi sudah dihapus; pencarian nama/kota/provinsi tetap tersedia.
-- Footer: `TVRadioID by Apahudi 2026`.
-
----
+Navigasi utama: tombol **TV ⇄ Radio** di header; halaman beranda tetap tersedia lewat logo. Footer: `By ApahUdi © 2026`.
 
 ## Fitur utama
 
-### TV
-
-- **Player fullscreen** saat kanal dipilih.
-- Kualitas awal **480p**, bisa diubah ke **Auto ≤720p**, **720p**, atau **Tertinggi**.
-- Tombol favorit **♡** tersedia di header player; hotkey `f` juga didukung.
-- Status bar permanen di bawah video dihilangkan; overlay hanya muncul saat loading/buffering/error.
-- Kontrol remote TV: Prev/Next channel, D-pad/Enter/OK, Back/Esc untuk menutup player.
-- ABR konservatif, buffer live sedikit lebih jauh dari live edge, retry dibatasi agar tidak putus-putus.
-- Playlist HLS live tidak pernah di-cache; hanya segmen unik yang disimpan sementara (TTL 10 menit).
-
-### Radio
-
-- Daftar stasiun radio dengan pencarian, kategori, dan filter negara.
-- Floating player dengan play/stop, volume, dan status ringkas.
-- Favorit tersimpan di browser dan bisa difilter lewat kategori **★ Favorit**.
-
-### Scan kanal TV & Radio
-
-Ada dua tombol di panel pengaturan:
-
-- **🔍 Scan Kanal** — memindai kanal baru pada kategori/filter aktif yang belum pernah discan.
-- **♻️ Scan Ulang** — scan ulang semua kanal yang sedang terlihat berdasarkan **negara + kategori aktif** (pada `radio.html`, negara berasal dari dropdown **Negara**; pada `tv.html`, kategori dari select **Kategori**). Kanal yang sebelumnya masuk **EXCLUDE**, ditandai offline, atau punya buffer lama ikut diuji ulang dalam scope tersebut. Filter negara/kategori tidak diubah; hanya penilaian lamanya yang dihapus. Tombol ini tersedia di kedua halaman.
-
-Mode tampilan scan:
-
-- **Preview kecil** — progress bar, daftar kanal, dan video preview kecil.
-- **Tanpa preview** — hanya progress bar + nama kanal; audio dimatikan saat scan.
-
-Aturan scan:
-
-- Warna hasil: hijau `<3s`, kuning `3–5s`, merah `≥5s`.
-- Kanal yang mencapai **10 detik** tanpa gambar otomatis masuk **EXCLUDE** dan hilang dari daftar.
-- Timeout jaringan hls.js dipangkas ke ~3–4 detik saat scan; hanya **1 alternatif** stream yang dicoba.
-- Daftar TV hanya menampilkan kanal dengan **buffer <5 detik**.
-- Hasil scan disimpan di `localStorage` (`tvradio_buffer_stats`, `tvradio_offline_marks`, `tvradio_exclude_geo`). Klik **♻️ Scan Ulang** untuk mereset ketiganya hanya pada kanal dalam negara/kategori aktif, lalu memindainya ulang.
-
-### Lainnya
-
-- **Filter & urut**: nama/kota/provinsi, kategori, multi-negara, sembunyikan offline/geo-block, urut TV berdasarkan Nama/Lokasi/Kategori.
-- **Alternatif stream otomatis** saat gagal, stall, geo-block, atau CORS, termasuk kandidat dari [Free-TV/IPTV](https://raw.githubusercontent.com/Free-TV/IPTV/master/playlist.m3u8).
-- **13 kanal event olahraga kurasi**: F1, UCL, ACL, MotoGP, FIFA World Cup, Olympic, NBA, NFL, Tenis, Golf, Cricket, Volleyball, dan Sepak Bola Indonesia. Memakai kanal olahraga yang sudah ada dengan beberapa URL alternatif, mengikuti jadwal sumber — bukan siaran event 24/7.
-- **Tema UI**: Default Gelap, Windows 11, Mac OS Tahoe, Ubuntu 26, dan Minimalis.
-- **Donasi**: modal QRIS + nomor DANA, tersedia di header kedua halaman daftar.
-
----
+- **Beranda**: tipografi besar dengan aksen oranye (#ea580c). Pilih TV/Radio dan filter negara sebelum masuk daftar. Default negara adalah **Indonesia**; pilihan lain tetap tersedia.
+- **Tampilan simple modern mobile-first** (semua halaman): container maks 1120px (padding 16px mobile, 24px desktop ≥720px), header sticky blur, **bottom navbar** (Beranda/TV/Radio/Unduh) di mobile <720px, kartu radius 18–20px, satu aksen oranye `#ea580c`, font system-ui tanpa webfont (ringan & bisa offline), modal donasi & panel admin menjadi **bottom sheet** di mobile, tombol utama full-width di mobile, target sentuh min. 44px, input 16px di mobile (14px di desktop), tanpa horizontal overflow di 320–390px. Grid TV 2 kolom di mobile dan lebih banyak di desktop; daftar radio 1 kolom di mobile, 2 kolom di ≥960px.
+- **Tampilan**: **TV = grid**, **Radio = daftar**; tombol ganti **TV ⇄ Radio** ada di header sebelum tombol donasi. Kolom **cari kanal TV/Radio** tersedia di tengah header (tanpa tombol cari; ketik langsung untuk memfilter).
+- **TV fullscreen**: klik kanal langsung putar fullscreen; Back/Esc/remote menutup player.
+- **Pemutar radio**: ringkas satu baris (judul, wilayah, status, kontrol); volume selalu **100%** dan slider volume dihapus sesuai permintaan.
+- **Kontrol remote TV**: Prev/Next channel, D-pad/Enter/OK, glow pada tombol saat pindah kanal via remote.
+- **Panel Admin**: tombol pengaturan di header membuka panel dengan PIN `170884`. Hanya admin yang bisa **perbarui data**, **scan kanal di background** (pilih negara + TV/Radio), menerbitkan/menghapus **notifikasi pop-up**, dan keluar sesi admin. Tombol perbarui/scan untuk pengguna umum dihapus. Notifikasi memakai `localStorage`, jadi tampil di browser/profile yang sama (web statis tanpa backend).
+- **Buffering & loading**: video selalu dimulai dari resolusi terendah, lalu ABR hls.js menaikkan kualitas secara bertahap mengikuti bandwidth (estimasi awal 250 kbps, upswitch pelan, downswitch cepat), **maksimal 480p** agar beban encoder/decoder rendah; stream yang hanya punya varian di atas 480p memakai varian terendahnya. Overlay progress tengah video; saat buffering >10 detik saat menonton, aplikasi menanyakan user untuk pindah kanal atau tetap menunggu.
+- **Urutan kanal**: semua kanal diurutkan berdasarkan **nama**; drop-down/pilihan urutan dihapus. Fitur favorit juga dihapus.
+- **Filter**: kategori, provinsi, negara (multi). Penanda negara ditampilkan ringkas sebagai **bendera**, dengan **jumlah kanal/stasiun tepat di sebelahnya**; klik bendera untuk membuka **pop-up pilih negara** (cari, pilih semua tampil, semua negara). Kategori **Nasional/Regional hanya berlaku untuk kanal Indonesia**.
+- **HLS tanpa cache video**: pemilih Cache dan penyimpanan segmen ke Cache Storage dihapus total; tidak ada prefetch/Cache Storage loader. Buffer tetap dijaga hemat bandwidth (30 detik awal, maksimal 60 detik) dan ABR mulai dari resolusi terendah dengan kenaikan konservatif. Jika stream belum mulai dalam 7 detik, pemutar otomatis mencoba sumber cadangan.
+- **Donatur berjalan**: teks scroll pelan di atas footer berisi 12 donatur dummy; scroll berhenti saat dikursori.
+- **Alternatif stream otomatis**: coba URL alternatif saat gagal/stall/geo-block/CORS.
+- **Status/exclude**: deteksi offline lokal, geo-block/CORS masuk EXCLUDE; saat refresh 24 jam/manual, kanal online yang valid bisa kembali.
+- **Tema UI**: hanya terang/gelap via class `dark` di `<html>` — token `--bg:#f6f6f4` (terang) / `--bg:#121110` (gelap), aksen `#ea580c` di kedua mode. Tersimpan di `localStorage` (`tvradio_color_mode`), mengikuti `prefers-color-scheme` saat pertama kali, dan diterapkan script kecil di `<head>` sebelum render pertama agar tidak berkedip. Tombol matahari/bulan ada di header semua halaman. Tema lama (Editorial, Gelap klasik, Windows 11, Mac, Ubuntu, Minimalis) sudah dihapus total; pilihan lama `tvradio_theme` yang bernilai gelap (`dark`/`ubuntu`) dimigrasikan ke mode gelap.
+- **Donasi**: modal QRIS (scan semua mobile banking & e-wallet), DANA atas nama Moh Agus Budiman / 085323073037.
+- **Unduh aplikasi**: halaman `download.html` menampilkan versi terbaru, ukuran file, tautan unduh, dan checksum SHA256 untuk Android/Linux/macOS. Beranda menampilkan ringkasan versi + ukuran dan pemberitahuan bahwa aplikasi **belum rilis resmi di Play Store / App Store**. **Windows tidak akan pernah dirilis** (tidak ada `.exe`/`.msi`/`.appx`); di Windows buka situs lewat browser.
+- **Data unduh live**: versi & ukuran diambil dari [GitHub `Unduh`](https://github.com/budijoi/TVRadio/tree/main/Unduh) saat halaman dibuka, dengan fallback statis `downloads.js` bila GitHub tidak dapat dijangkau. Artefak build lokal (`android/*.apk`, `linux/*.deb`, `macos/*.dmg`) ikut dimasukkan sebagai sumber unduhan oleh `update_downloads.py`.
+- **Sumber kanal eksternal**: semua halaman memantau empat playlist (Free-TV/IPTV, IPTV Indonesia, Indroze, Yosita). Jika ada perubahan, muncul notifikasi **"Daftar kanal terbaru tersedia"** per sumber segera setelah terdeteksi; kanal baru **hanya diterapkan setelah user menekan tombol `Perbaharui`**. Kanal dengan **nama yang sama digabung menjadi satu kanal**, dan stream dari sumber lain dipakai sebagai **sumber cadangan** saat stream utama gagal. Hasilnya tersimpan di `localStorage` dan tampil di filter TV **Sumber Eksternal**.
 
 ## Isi katalog
 
-Berdasarkan [`stations.json`](stations.json):
-
 | Jenis | Jumlah |
 | --- | ---: |
-| TV | 4.231 |
+| TV | 4.218 |
 | Radio | 2.703 |
-| **Total** | **6.934** |
+| **Total** | **6.921** |
 
 ### Sumber data
 
-- TV: TVRI/RRI resmi, iptv-org, IPTV Cat, sumber publik, CODECS.COM.
+- TV: TVRI/RRI resmi, iptv-org, IPTV Cat, publik, CODECS.COM.
 - Radio Indonesia: RRI, IPTV Cat.
-- Radio internasional: [Radio-Browser](https://www.radio-browser.info/) — top voted, hidebroken, per negara.
-- Alternatif runtime: [Free-TV/IPTV `playlist.m3u8`](https://raw.githubusercontent.com/Free-TV/IPTV/master/playlist.m3u8) — terdaftar di `script.js` sebagai `ALT_SOURCES` dan dipakai untuk kandidat stream alternatif saat kanal utama gagal, stall, atau geo-block.
+- Radio internasional: [Radio-Browser](https://www.radio-browser.info/) (top voted, hidebroken, per negara).
+- Alternatif runtime: Free-TV/IPTV playlist publik.
 
 ### Kategori
 
-- **TV**: Nasional, Regional, Religi, Olahraga, Film, Komedi, Hiburan, Anak, Musik, Dokumenter, Berita.
+- **TV**: Nasional, Regional, Religi, Olahraga, Film, Komedi, Hiburan, Anak, Musik, Dokumenter, Berita, Sumber Eksternal.
 - **Radio**: Indonesia, Internasional, Jabodetabek, Jawa, Sumatera, Kalimantan, Sulawesi, Bali & Nusa, Maluku, Papua.
-
----
 
 ## Jalankan lokal
 
 ```bash
-git clone https://github.com/budijoi/TVRadio.git
-cd TVRadio
+cd /path/ke/tvradio
 python3 -m http.server 8123
+# buka http://localhost:8123/index.html
 ```
-
-Buka <http://localhost:8123/index.html>.
-
-> Saat diakses lewat HTTP, aplikasi memuat [`stations.json`](stations.json). Saat dibuka sebagai `file://`, aplikasi memakai [`stations-data.js`](stations-data.js) sebagai fallback karena `fetch()` lokal biasanya diblokir browser.
-
----
 
 ## Update data & halaman
 
 ```bash
-# cek/status stream, menulis stations.json
+# cek status stream
 python3 update_streams.py
 
-# regenerasi tv.html dan radio.html dari template
+# regenerasi radio.html/tv.html dari make_pages.py
 python3 make_pages.py
+
+# perbarui versi & ukuran file unduhan dari GitHub
+python3 update_downloads.py
 ```
 
-`stations-data.js` harus sinkron dengan `stations.json` untuk mode offline-first. Generator halaman ada di [`make_pages.py`](make_pages.py); jangan mengedit `tv.html`/`radio.html` langsung jika perubahan ingin bertahan setelah regenerate.
+## Android APK (TVRadioID)
 
----
+- Package: `com.apahudi.tvradio`
+- Versi: `1.9` (`versionCode 11`, `versionName 1.9`)
+- Output: `android/TVRadioID-1.9.apk`
+- Start page: `https://appassets.local/index.html`
 
-## Build paket
-
-### Android APK
-
-Package: `com.apahudi.tvradio`  
-Versi: `1.9` (`versionCode 10`)
+### Build
 
 ```bash
-export ANDROID_HOME=/path/to/android-sdk
-export JAVA_HOME=/path/to/jdk-21
-bash android/build.sh
+bash android/build.sh             # hasil: android/TVRadioID-1.9.apk
 ```
 
-Persyaratan:
+Persyaratan: Android SDK platform 35, build-tools 35.0.0, platform-tools, dan JDK 17. Skrip otomatis memakai `/home/apahudi/Android/jdk-17` bila `java` belum ada di `PATH`. Keystore: `android/tvradio.keystore` (alias `tvradio`, password `tvradio`).
 
-- JDK 21
-- Android SDK platform 35
-- Android build-tools 35.0.0
-- `aapt2`, `d8`, `zipalign`, `apksigner`
+SDK terpasang di `/home/apahudi/Android/Sdk`. Untuk memasang komponen yang dibutuhkan:
 
-Skrip menyalin file web terbaru ke `android/assets/www/`, lalu menandatangani APK. Pasang lewat ADB:
+```bash
+export JAVA_HOME=/home/apahudi/Android/jdk-17
+SDK=/home/apahudi/Android/Sdk
+yes | "$SDK/cmdline-tools/latest/bin/sdkmanager" --sdk_root="$SDK" --licenses >/dev/null
+"$SDK/cmdline-tools/latest/bin/sdkmanager" --sdk_root="$SDK" \
+  platform-tools "platforms;android-35" "build-tools;35.0.0"
+```
+
+### Install ADB
 
 ```bash
 adb connect <IP-TV>:5555
-adb install -r unduh/TVRadioID-1.9.apk
+adb install -r android/TVRadioID-1.9.apk
 ```
 
-### AppImage Linux x86_64
+## Linux (.deb)
+
+Paket `.deb` membungkus situs TVRadioID dan menjalankannya lewat server `localhost` di browser bawaan.
 
 ```bash
-bash appimage/build.sh
+bash linux/build.sh 1.9          # hasil: linux/TVRadioID-1.9.deb
+sudo apt install ./linux/TVRadioID-1.9.deb
+tvradioid                        # atau cari "TVRadioID" di menu aplikasi
 ```
 
-Membutuhkan `gcc` dan `curl`. Binary AppImage tidak bisa dihasilkan di macOS, jadi gunakan GitHub Actions untuk rilis Linux. AppImage membuka `index.html` yang dibundel lewat `xdg-open`/`gio`, memakai browser default Linux — tanpa Electron/Chromium.
+Detail lengkap ada di [`linux/README.md`](linux/README.md). Skrip build otomatis memperbarui `downloads.js` supaya versi dan ukuran `.deb` tampil di beranda dan halaman unduh. Format `.appimage` juga dikenali bila file sejenis diunggah ke folder GitHub `Unduh`.
 
-### DMG macOS
+## macOS (.dmg)
+
+Bundel `TVRadioID.app` membuka aset web statis yang ikut terpasang di dalam aplikasi.
 
 ```bash
-bash dmg/build.sh
+bash macos/build.sh 1.9          # hasil: macos/TVRadioID-1.9.dmg
 ```
 
-Membutuhkan `sips`, `iconutil`, `hdiutil`, dan `codesign`. DMG berisi `TVRadioID.app` plus symlink `Applications`. Aplikasi membuka `index.html` lewat `open`, memakai browser default macOS.
+Detail lengkap, termasuk kebutuhan `mkfs.hfsplus` dan `libdmg-hfsplus`, ada di [`macos/README.md`](macos/README.md). Skrip build juga memperbarui `downloads.js`.
 
-App ditandatangani **ad-hoc** dan belum notarized. Jika Gatekeeper menolak, klik kanan → **Open**.
+## Windows
 
-### GitHub Actions
+Tidak akan pernah ada rilis Windows. Tidak ada paket `.exe`, `.msi`, maupun `.appx`. Di Windows, TVRadioID hanya bisa dibuka lewat browser. Tema UI kini hanya terang/gelap (tema Windows 11 lama sudah dihapus).
 
-Workflow [`.github/workflows/build.yml`](.github/workflows/build.yml) membangun **APK, AppImage, dan DMG** sekaligus. Trigger:
+## Pembaruan daftar kanal
 
-- Manual: **Run workflow** (`workflow_dispatch`)
-- Tag: `v*`
+Sumber yang dipantau (masing-masing punya notifikasi dan tombol Perbaharui sendiri):
 
----
+| Sumber | URL |
+| --- | --- |
+| Free-TV/IPTV | `https://raw.githubusercontent.com/Free-TV/IPTV/refs/heads/master/playlist.m3u8` |
+| IPTV Indonesia | `https://raw.githubusercontent.com/akuncadangans1tu-beep/iptv-indonesia/refs/heads/main/index.m3u` |
+| IPTV Indonesia (Indroze) | `https://raw.githubusercontent.com/indroze/IPTV-Indonesia/refs/heads/main/playlist.m3u` |
+| IPTV Indonesia (Yosita) | `https://raw.githubusercontent.com/yositapjani/iptv-indonesia/refs/heads/main/indonesia.m3u` |
 
-## Struktur proyek
+1. Saat halaman dibuka, saat tab kembali aktif, dan setiap 10 menit, `channel-source.js` mengunduh tiap playlist dan menghitung tanda tangan SHA-256.
+2. Begitu tanda tangan berbeda dari yang tersimpan, banner notifikasi untuk sumber itu langsung muncul — **pembaruan tidak diterapkan otomatis**.
+3. User menekan tombol **Perbaharui** pada banner (atau tombol **🔄 Perbarui** di panel Pengaturan halaman TV/Radio).
+4. Kanal dari playlist digabung ke daftar TV. Nama kanal yang sama (diabaikan huruf besar/kecil, resolusi, dan catatan seperti `[Not 24/7]`) **tidak dibuat duplikat**: stream dari sumber lain disimpan di `alternatives` kanal tersebut dan dipakai otomatis jika stream utama gagal.
+5. Tombol `✕` pada banner menunda notifikasi untuk tanda tangan yang sama sampai playlist itu berubah lagi.
 
-```text
-.
-├── index.html                 # Beranda / pemilih mode
-├── tv.html                    # Halaman TV (generated)
-├── radio.html                 # Halaman radio (generated)
-├── style.css                  # Tema + komponen UI
-├── script.js                  # Logika player, filter, scan, cache
-├── hls.min.js                 # hls.js
-├── stations.json              # Katalog kanonik
-├── stations-data.js           # Fallback data untuk file://
-├── make_pages.py              # Generator tv.html & radio.html
-├── update_streams.py          # Cek status stream / update data
-├── QRIS.png                   # QRIS donasi
-├── android/                   # Sumber APK WebView + script build
-├── appimage/                  # Launcher AppImage Linux
-├── dmg/                       # Bundle .app + script DMG macOS
-├── unduh/                     # Artifact rilis + SHA256SUMS
-├── .gitignore                 # Abaikan build output, keystore, artifact lama
-└── .github/workflows/         # CI build multi-platform
-```
-
-Folder `android/build/`, `appimage/build/`, dan `dmg/build/` adalah hasil build dan dapat dihapus kapan saja. Semua sudah masuk `.gitignore`, termasuk `android/tvradio.keystore` dan salinan aset `android/assets/www/` yang dibuat ulang otomatis oleh `android/build.sh`.
-
----
+Kunci `localStorage` (akhiran `free-tv`, `iptv-indonesia`, `indroze`, `yosita`): `tvradio_channel_source_sig_<id>`, `tvradio_channel_source_dismissed_<id>`, `tvradio_source_channels_<id>`. Kunci lama tanpa akhiran otomatis dimigrasikan ke sumber `free-tv`.
 
 ## Format data stasiun
 
-[`stations.json`](stations.json) adalah array objek:
+`stations.json` adalah array objek:
 
 ```json
 {
-  "id": "id_unik",
+  "id": "unik",
   "type": "tv|radio",
   "name": "Nama Kanal",
   "city": "Kota",
@@ -273,39 +169,19 @@ Folder `android/build/`, `appimage/build/`, dan `dmg/build/` adalah hasil build 
   "country": "ID",
   "category": "nasional|regional|internasional|...",
   "stream": "https://contoh.com/stream.m3u8",
-  "desc": "Deskripsi singkat",
-  "logo": "https://contoh.com/logo.png",
-  "source": "Sumber data",
+  "desc": "Deskripsi",
+  "logo": "https://...png",
+  "source": "Sumber",
   "status": "online|offline|unknown",
-  "checkedAt": "2026-01-01T00:00:00+00:00",
+  "checkedAt": "ISO-8601",
   "httpCode": 200
 }
 ```
 
----
-
 ## Catatan
 
-- Banyak stream publik bisa berubah, geo-blocked, atau offline sewaktu-waktu. Status `unknown` tidak selalu berarti stream tidak bisa diputar di device tertentu.
+- Banyak stream publik bisa geo-blocked, berubah, atau offline sewaktu-waktu. Status `unknown` tidak selalu berarti tidak bisa diputar di browser/device target.
 - Gunakan hanya stream yang Anda miliki hak akses/distribusinya.
-- `android/tvradio.keystore` adalah keystore lokal untuk build sideload. File ini sudah masuk `.gitignore`; untuk repo publik, simpan keystore produksi sebagai GitHub Secret dan jangan commit kunci privat produksi.
-- Hash rilis harus diperbarui setiap kali artifact dibangun ulang.
+- `stations-data.js` harus sinkron dengan `stations.json` untuk mode bawaan/offline-first.
 
----
-
-## Kontribusi
-
-1. Fork repo ini.
-2. Buat branch baru.
-3. Edit sumber, bukan file generated (`tv.html`/`radio.html`) kecuali memang disengaja.
-4. Jalankan `python3 make_pages.py` dan cek ulang `stations-data.js`.
-5. Buat pull request dengan deskripsi perubahan.
-
----
-
-## Lisensi & kredit
-
-- Kode: [MIT License](LICENSE) — Copyright © 2026 Apah Udi.
-- Dibuat oleh **Apahudi**.
-- Hak siar dan merek tetap milik masing-masing penyedia stream.
-- Dukungan donasi bisa dikirim lewat modal QRIS di dalam aplikasi.
+Lisensi: kode dapat dikembangkan sesuai kebutuhan pemilik repo; hak siar/stream tetap milik masing-masing penyedia.
