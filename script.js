@@ -4,17 +4,26 @@
 (() => {
   'use strict';
 
-  // localStorage bisa melempar SecurityError di WebView/private mode.
-  // Semua akses melewati helper agar aplikasi tetap bisa dipakai tanpa storage.
-  function storeGet(key) {
-    try { return window.localStorage.getItem(key); } catch { return null; }
-  }
-  function storeSet(key, value) {
-    try { window.localStorage.setItem(key, String(value)); } catch { /* ignore */ }
-  }
-
   const page = document.body.dataset.page === 'tv' ? 'tv' : 'radio';
   const isTv = page === 'tv';
+
+  // Mode Smart TV (APK TvMainActivity memakai ?tv=1): navigasi remote D-pad,
+  // fokus otomatis, dan teks lebih besar. Di web/ponsel mode ini tidak aktif.
+  const tvMode = (() => {
+    try {
+      const q = new URLSearchParams(location.search).get('tv');
+      if (q === '1') { sessionStorage.setItem('tvradio_tv', '1'); return true; }
+      if (q === '0') { sessionStorage.removeItem('tvradio_tv'); return false; }
+      return sessionStorage.getItem('tvradio_tv') === '1';
+    } catch { return false; }
+  })();
+  if (tvMode) document.documentElement.classList.add('tv-mode');
+  let tvInitialFocusPending = tvMode;
+
+  // Bersihkan sisa Cache Storage dari versi lama; fitur cache video sudah dihapus.
+  try {
+    if ('caches' in window) caches.delete('tvradio-video-v1').catch(() => {});
+  } catch { /* ignore */ }
 
   // --- Data ---
   const dataEl = document.getElementById('stations-data');
@@ -23,23 +32,14 @@
   const LAST_REFRESH_KEY = 'tvradio_last_refresh';
   const OFFLINE_KEY = 'tvradio_offline_marks';
   const EXCLUDE_KEY = 'tvradio_exclude_geo';
-  const VIEW_KEY = 'tvradio_view';
   const HIDE_KEY = 'tvradio_hide_offline';
-  const SORT_KEY = 'tvradio_tv_sort';
-  const CACHE_KEY = 'tvradio_cache_video';
-  const SCAN_MODE_KEY = 'tvradio_scan_mode';
-  // v2: playlist tidak lagi disimpan (live playlist harus selalu segar).
-  const VIDEO_CACHE_NAME = 'tvradio-video-v2';
-  const SEGMENT_CACHE_TTL_MS = 10 * 60 * 1000;
-  const CACHE_PRESETS = {
-    off: { enabled: false, maxEntries: 0, prefetchSegments: 0, prefetchBudgetMs: 0, maxBufferLength: 45, maxMaxBufferLength: 90, maxBufferSize: 45 * 1000 * 1000 },
-    small: { enabled: true, maxEntries: 120, prefetchSegments: 6, prefetchBudgetMs: 2500, maxBufferLength: 30, maxMaxBufferLength: 60, maxBufferSize: 30 * 1000 * 1000 },
-    medium: { enabled: true, maxEntries: 260, prefetchSegments: 12, prefetchBudgetMs: 4500, maxBufferLength: 60, maxMaxBufferLength: 120, maxBufferSize: 60 * 1000 * 1000 },
-    large: { enabled: true, maxEntries: 600, prefetchSegments: 20, prefetchBudgetMs: 7000, maxBufferLength: 90, maxMaxBufferLength: 180, maxBufferSize: 90 * 1000 * 1000 },
-  };
-  // Hanya sumber yang benar-benar berupa playlist M3U8 (entry lain hanya halaman HTML).
+  const CHANNEL_SOURCE_URL = 'https://raw.githubusercontent.com/Free-TV/IPTV/refs/heads/master/playlist.m3u8';
   const ALT_SOURCES = [
-    'https://raw.githubusercontent.com/Free-TV/IPTV/master/playlist.m3u8',
+    CHANNEL_SOURCE_URL,
+    'https://raw.githubusercontent.com/akuncadangans1tu-beep/iptv-indonesia/refs/heads/main/index.m3u',
+    'https://raw.githubusercontent.com/indroze/IPTV-Indonesia/refs/heads/main/playlist.m3u',
+    'https://raw.githubusercontent.com/yositapjani/iptv-indonesia/refs/heads/main/indonesia.m3u',
+    'https://m3u8-player.net/id/free-indonesia-iptv-playlist/',
   ];
   const ALT_CACHE_KEY = 'tvradio_alt_streams_v1';
   const ALT_CACHE_TTL_MS = 24 * 60 * 60 * 1000;
@@ -54,6 +54,60 @@
     });
   }
 
+  // Kanal dari sumber eksternal hanya dipakai setelah user menekan tombol
+  // "Perbaharui". Nama yang sama menjadi satu kanal dengan stream cadangan.
+  function normalizeChannelName(name) {
+    return String(name || '')
+      .toLowerCase()
+      .replace(/\(?\d{3,4}p\)?/gi, '')
+      .replace(/\b(SD|HD|FHD|UHD|4K|720|1080)\b/gi, '')
+      .replace(/\[[^\]]*\]/g, '')
+      .replace(/[^\p{L}\p{N}]/gu, '');
+  }
+
+  function mergeSourceChannels(list) {
+    const source = window.TVRadioChannelSource;
+    if (!source) return list;
+    const incoming = source.getChannels();
+    if (!incoming.length) return list;
+
+    const result = list.slice();
+    const byName = new Map();
+    const byUrl = new Map();
+    result.forEach((s, i) => {
+      const nameKey = normalizeChannelName(s.name);
+      if (nameKey && !byName.has(nameKey)) byName.set(nameKey, i);
+      const url = String(s.stream || '');
+      if (url && !byUrl.has(url)) byUrl.set(url, i);
+    });
+
+    incoming.forEach((s) => {
+      if (!s || !s.stream) return;
+      const url = String(s.stream);
+      const nameKey = normalizeChannelName(s.name);
+      let index = byUrl.get(url);
+      if (index === undefined && nameKey) index = byName.get(nameKey);
+
+      if (index === undefined) {
+        index = result.length;
+        result.push({ ...s, alternatives: Array.isArray(s.alternatives) ? s.alternatives.slice() : [] });
+        byUrl.set(url, index);
+        if (nameKey) byName.set(nameKey, index);
+        return;
+      }
+
+      // URL/nama sudah ada: simpan stream ini sebagai sumber cadangan.
+      const primary = result[index];
+      if (!Array.isArray(primary.alternatives)) primary.alternatives = [];
+      if (url !== primary.stream && !primary.alternatives.includes(url)) {
+        primary.alternatives.push(url);
+      }
+      if (!byUrl.has(url)) byUrl.set(url, index);
+    });
+
+    return dedupe(result);
+  }
+
   let stations = [];
   try {
     const raw = dataEl ? JSON.parse(dataEl.textContent || '[]') : window.STATIONS_DATA;
@@ -66,25 +120,43 @@
   const listEl = document.getElementById('station-list');
   const emptyEl = document.getElementById('station-empty');
   const countEl = document.getElementById('station-count');
+  const provinsiGrid = document.getElementById('provinsi-grid');
   const filterTabs = document.getElementById('filter-tabs');
   const searchInput = document.getElementById('search');
-  const refreshBtn = document.getElementById('refresh-btn');
+  const navToggle = document.querySelector('.nav-toggle');
+  const navMenu = document.getElementById('nav-menu');
+  const refreshBtn = document.getElementById('admin-refresh-btn');
   const updateText = document.getElementById('update-text');
   const hideOfflineInput = document.getElementById('hide-offline');
   const autoNextInput = document.getElementById('auto-next-buffer');
-  const viewToggle = document.getElementById('view-toggle');
-  const sortGroup = document.getElementById('sort-group');
-  const cacheSizeSelect = document.getElementById('cache-size');
   const scanBtn = document.getElementById('scan-btn');
-  const rescanBtn = document.getElementById('rescan-btn');
-  const scanModeSelect = document.getElementById('scan-mode');
-  const countryClear = document.getElementById('country-clear');
-  const radioCountry = document.getElementById('radio-country');
-  const themeSelect = document.getElementById('theme-select');
+  const countryBtn = document.getElementById('country-clear');
+  const countryPop = document.getElementById('country-pop');
+  const countryPopSearch = document.getElementById('country-pop-search');
+  const countryPopList = document.getElementById('country-pop-list');
+  const countryPopAll = document.getElementById('country-pop-all');
+  const countryPopNone = document.getElementById('country-pop-none');
+  const countryPopClose = document.getElementById('country-pop-close');
   const settingsFab = document.getElementById('settings-fab');
   const settingsPanel = document.getElementById('settings-panel');
   const settingsBackdrop = document.getElementById('settings-backdrop');
   const settingsClose = document.getElementById('settings-close');
+
+  // Panel admin
+  const adminPinInput = document.getElementById('admin-pin');
+  const adminLoginBtn = document.getElementById('admin-login-btn');
+  const adminLoginMsg = document.getElementById('admin-login-msg');
+  const adminLoginBox = document.getElementById('admin-login-box');
+  const adminBody = document.getElementById('admin-body');
+  const adminCountry = document.getElementById('admin-country');
+  const adminScanBtn = document.getElementById('admin-scan-btn');
+  const adminProgress = document.getElementById('admin-progress');
+  const adminScanFill = document.getElementById('admin-scan-fill');
+  const adminScanStatus = document.getElementById('admin-scan-status');
+  const adminNotif = document.getElementById('admin-notif');
+  const adminNotifPublish = document.getElementById('admin-notif-publish');
+  const adminNotifClear = document.getElementById('admin-notif-clear');
+  const adminLogout = document.getElementById('admin-logout');
 
   // Donation modal
   const donateBtn = document.getElementById('donate-btn');
@@ -102,7 +174,6 @@
   const fpClose = document.getElementById('fp-close');
   const fpPlay = document.getElementById('fp-play');
   const fpStop = document.getElementById('fp-stop');
-  const fpVol = document.getElementById('fp-vol');
   const fpStatus = document.getElementById('fp-status');
 
   // Video modal
@@ -113,12 +184,11 @@
   const videoOverlay = document.getElementById('video-overlay');
   const videoOverlayText = document.getElementById('video-overlay-text');
   const videoClose = document.getElementById('video-close');
+  const videoBackdrop = document.getElementById('video-backdrop');
   const videoPrev = document.getElementById('video-prev');
   const videoNext = document.getElementById('video-next');
   const videoCc = document.getElementById('video-cc');
   const videoCcTrack = document.getElementById('video-cc-track');
-  const videoFav = document.getElementById('video-fav');
-  const videoQuality = document.getElementById('video-quality');
   const scanProgress = document.getElementById('scan-progress');
   const scanProgressFill = document.getElementById('scan-progress-fill');
   const scanProgressText = document.getElementById('scan-progress-text');
@@ -131,52 +201,32 @@
   let videoHls = null;
   let videoStation = null;
   const CC_KEY = 'tvradio_cc';
-  let ccEnabled = (storeGet(CC_KEY) || 'en') !== 'off';
-  let ccTrackId = storeGet(CC_KEY) || 'en';
-  // Key baru: preferensi lama "auto" tidak dibawa agar semua kanal mulai di 480p.
-  const QUALITY_KEY = 'tvradio_quality_v2';
-  const QUALITY_DEFAULT = '480p';
-  function normalizeQualityPref(v) {
-    return ['auto', '480p', '720p', 'max'].includes(v) || /^h:\d+$/.test(v || '')
-      ? v : QUALITY_DEFAULT;
-  }
-  let qualityPref = normalizeQualityPref(storeGet(QUALITY_KEY));
+  let ccEnabled = (localStorage.getItem(CC_KEY) || 'en') !== 'off';
+  let ccTrackId = localStorage.getItem(CC_KEY) || 'en';
   let pageFilter = isTv ? 'nasional' : 'all';
   let searchQuery = '';
-  // Mode scan TV: preview video kecil (default) atau progress bar saja.
-  let scanPreview = (storeGet(SCAN_MODE_KEY) || 'preview') !== 'progress';
-  // URL query menang, lalu preferensi tersimpan; kalau belum ada, samakan dengan
-  // default di beranda (Indonesia) agar daftar tidak langsung memuat 4000+ kanal.
+  let provinceFilter = '';
   const countryParam = new URLSearchParams(location.search).get('country');
-  const storedCountry = storeGet('tvradio_country');
-  let countryFilters = (countryParam !== null ? countryParam : (storedCountry !== null ? storedCountry : 'ID'))
-    .split(',').map(s => s.trim().toUpperCase()).filter(Boolean);
-  let gridView = (storeGet(VIEW_KEY) || 'grid') === 'grid';
-  let hideOffline = (storeGet(HIDE_KEY) || 'true') === 'true';
+  const storedCountry = localStorage.getItem('tvradio_country');
+  const countryRaw = countryParam != null
+    ? countryParam
+    : (storedCountry == null ? 'ID' : storedCountry);
+  let countryFilters = countryRaw.split(',').map(s => s.trim().toUpperCase()).filter(Boolean);
+  // TV selalu grid, Radio selalu daftar.
+  let gridView = isTv;
+  let hideOffline = (localStorage.getItem(HIDE_KEY) || 'true') === 'true';
   const AUTO_NEXT_KEY = 'tvradio_autonext_buffer';
-  let autoNextOnBuffer = (storeGet(AUTO_NEXT_KEY) || 'true') === 'true';
-  let tvSort = storeGet(SORT_KEY) || 'name';
-  function normalizeCacheSize(v) {
-    if (v === 'true') return 'medium';
-    if (v === 'false' || !v) return 'off';
-    return CACHE_PRESETS[v] ? v : 'off';
-  }
-  let cacheSize = normalizeCacheSize(storeGet(CACHE_KEY));
-  let cacheVideo = CACHE_PRESETS[cacheSize].enabled;
-  let prefetchAbort = null;
-  let prefetchTimer = null;
-  let fragRecoveryTimer = null;
+  let autoNextOnBuffer = (localStorage.getItem(AUTO_NEXT_KEY) || 'true') === 'true';
   let videoSession = 0;
-  let videoStalledHandler = null;
   let bufferWatchdog = null;
   let bufferWatchdog2 = null;
   let bufferStartAt = 0;
   let bufferStartStationId = null;
   const BUFFER_STATS_KEY = 'tvradio_buffer_stats';
   let bufferStats = {};
-  try { bufferStats = JSON.parse(storeGet(BUFFER_STATS_KEY) || '{}') || {}; } catch { bufferStats = {}; }
+  try { bufferStats = JSON.parse(localStorage.getItem(BUFFER_STATS_KEY) || '{}') || {}; } catch { bufferStats = {}; }
   function saveBufferStats() {
-    try { storeSet(BUFFER_STATS_KEY, JSON.stringify(bufferStats)); } catch { /* ignore */ }
+    try { localStorage.setItem(BUFFER_STATS_KEY, JSON.stringify(bufferStats)); } catch { /* ignore */ }
   }
   function setBufferStat(id, ms) {
     if (!id) return;
@@ -186,35 +236,9 @@
     if (scanning) updateScanProgress();
   }
   let scanning = false;
-  let scanOwnerBtn = null;
-  let scanPrevMuted = false;
   let scanQueue = [];
   let scanIndex = 0;
   let scanTimer = null;
-  let scanFailSafeTimer = null;
-  function clearScanFailSafe() { if (scanFailSafeTimer) { clearTimeout(scanFailSafeTimer); scanFailSafeTimer = null; } }
-  function markScanBad(station, reason) {
-    if (!station) return;
-    setBufferStat(station.id, 10000);
-    try { markOffline(station, reason || 'Scan gagal'); } catch {}
-    try { excludeStation(station, reason || 'Scan gagal'); } catch {}
-  }
-  function armScanFailSafe(station) {
-    clearScanFailSafe();
-    if (!scanning || !station) return;
-    const id = station.id;
-    scanFailSafeTimer = setTimeout(() => {
-      scanFailSafeTimer = null;
-      if (!scanning) return;
-      const cur = isTv ? videoStation : currentStation;
-      if (!cur || cur.id !== id) return;
-      if (isTv && videoPlayer && !videoPlayer.paused && videoPlayer.readyState >= 2) return;
-      if (!isTv && audio && !audio.paused && audio.readyState >= 2) return;
-      markScanBad(cur, 'Scan timeout 10s');
-      if (!isTv && fpStatus) fpStatus.textContent = 'Scan: gagal/timeout, lanjut…';
-      advanceScan();
-    }, 10000);
-  }
   let scanInternalPlay = false;
   let scanAdvanceLock = 0;
   let scanModeTimer = null;
@@ -225,7 +249,7 @@
     return 'red';
   }
   function refreshBufferLine(id) {
-    const row = findRow(id);
+    const row = listEl ? listEl.querySelector(`.row[data-id="${id}"]`) : null;
     if (!row) return;
     let line = row.querySelector('.row-buffer-line');
     const ms = bufferStats[id];
@@ -274,7 +298,7 @@
 
   function loadAltFromStorage() {
     try {
-      const raw = JSON.parse(storeGet(ALT_CACHE_KEY) || '{}');
+      const raw = JSON.parse(localStorage.getItem(ALT_CACHE_KEY) || '{}');
       const now = Date.now();
       for (const [key, arr] of Object.entries(raw)) {
         if (!Array.isArray(arr)) continue;
@@ -287,7 +311,7 @@
     try {
       const raw = {};
       altByName.forEach((arr, key) => { raw[key] = arr; });
-      storeSet(ALT_CACHE_KEY, JSON.stringify(raw));
+      localStorage.setItem(ALT_CACHE_KEY, JSON.stringify(raw));
     } catch { /* ignore */ }
   }
 
@@ -317,7 +341,11 @@
     // Attach alternatif ke stasiun TV (nama, kota, provinsi).
     pageStations().filter((s) => s.type === 'tv').forEach((s) => {
       const alts = collectAlts(s);
-      if (alts.length) s.alternatives = alts;
+      if (!alts.length) return;
+      // Jangan timpa stream cadangan yang berasal dari sumber kanal tersimpan.
+      const merged = Array.isArray(s.alternatives) ? s.alternatives.slice() : [];
+      alts.forEach((url) => { if (!merged.includes(url)) merged.push(url); });
+      s.alternatives = merged;
     });
     saveAltToStorage();
     return altByName;
@@ -343,56 +371,14 @@
     return out;
   }
 
-  let lastRefresh = Number(storeGet(LAST_REFRESH_KEY)) || 0;
+  let lastRefresh = Number(localStorage.getItem(LAST_REFRESH_KEY)) || 0;
   let offlineMarks = loadOfflineMarks();
   let refreshing = false;
-
-  const FAVORITES_KEY = 'tvradio_favorites';
-  let favorites = loadFavorites();
-
-  function loadFavorites() {
-    try {
-      const raw = storeGet(FAVORITES_KEY);
-      return raw ? JSON.parse(raw) : [];
-    } catch { return []; }
-  }
-  function saveFavorites() {
-    try { storeSet(FAVORITES_KEY, JSON.stringify(favorites)); } catch { /* ignore */ }
-  }
-  function isFavorite(id) { return favorites.includes(id); }
-  function toggleFavorite(id) {
-    favorites = isFavorite(id) ? favorites.filter((f) => f !== id) : favorites.concat(id);
-    saveFavorites();
-  }
-  function syncVideoFav() {
-    if (!videoFav) return;
-    const fav = Boolean(videoStation && isFavorite(videoStation.id));
-    videoFav.classList.toggle('active', fav);
-    videoFav.setAttribute('aria-pressed', String(fav));
-    videoFav.textContent = fav ? '♥' : '♡';
-    const label = fav ? 'Hapus dari favorit' : 'Tambahkan ke favorit';
-    videoFav.title = label;
-    videoFav.setAttribute('aria-label', label);
-  }
-  function toggleVideoFavorite() {
-    if (!videoStation) return;
-    const adding = !isFavorite(videoStation.id);
-    toggleFavorite(videoStation.id);
-    syncVideoFav();
-    const btn = findRow(videoStation.id);
-    const rowFav = btn && btn.querySelector('.row-fav');
-    if (rowFav) {
-      rowFav.classList.toggle('active', adding);
-      rowFav.textContent = adding ? '♥' : '♡';
-      rowFav.setAttribute('aria-pressed', String(adding));
-    }
-    toast(adding ? 'Ditambahkan ke favorit' : 'Dihapus dari favorit');
-  }
 
   // --- Status & refresh ---
   function loadOfflineMarks() {
     try {
-      const raw = JSON.parse(storeGet(OFFLINE_KEY) || '{}');
+      const raw = JSON.parse(localStorage.getItem(OFFLINE_KEY) || '{}');
       const now = Date.now();
       const clean = {};
       Object.entries(raw).forEach(([id, mark]) => {
@@ -402,13 +388,13 @@
     } catch { return {}; }
   }
   function saveOfflineMarks() {
-    try { storeSet(OFFLINE_KEY, JSON.stringify(offlineMarks)); } catch { /* ignore */ }
+    try { localStorage.setItem(OFFLINE_KEY, JSON.stringify(offlineMarks)); } catch { /* ignore */ }
   }
   function loadExcludeMarks() {
-    try { return JSON.parse(storeGet(EXCLUDE_KEY) || '{}') || {}; } catch { return {}; }
+    try { return JSON.parse(localStorage.getItem(EXCLUDE_KEY) || '{}') || {}; } catch { return {}; }
   }
   function saveExcludeMarks() {
-    try { storeSet(EXCLUDE_KEY, JSON.stringify(excludeMarks)); } catch { /* ignore */ }
+    try { localStorage.setItem(EXCLUDE_KEY, JSON.stringify(excludeMarks)); } catch { /* ignore */ }
   }
   let excludeMarks = loadExcludeMarks();
   function isExcluded(station) {
@@ -418,25 +404,11 @@
     if (!station) return;
     excludeMarks[station.id] = { at: Date.now(), reason: reason || 'Geo-block/CORS' };
     saveExcludeMarks();
-    // EXCLUDE bersifat permanen untuk daftar: langsung buang barisnya.
-    render();
   }
   function unexcludeStation(station) {
     if (!station || !excludeMarks[station.id]) return;
     delete excludeMarks[station.id];
     saveExcludeMarks();
-  }
-  function clearScanVerdicts(items) {
-    // Scan ulang harus melupakan hasil lama: EXCLUDE, offline, dan buffer lama.
-    items.forEach((s) => {
-      delete excludeMarks[s.id];
-      delete offlineMarks[s.id];
-      delete bufferStats[s.id];
-    });
-    saveExcludeMarks();
-    saveOfflineMarks();
-    saveBufferStats();
-    render();
   }
   function statusOf(station) {
     if (offlineMarks[station.id]) return 'offline';
@@ -484,25 +456,19 @@
       if (!station) return;
       const status = statusOf(station);
       row.dataset.status = status;
-      const actions = row.querySelector('.row-actions');
-      if (!actions) return;
-      let badge = actions.querySelector('.row-status');
-      if (status === 'unknown') {
-        if (badge) badge.remove();
-        return;
-      }
-      if (!badge) {
-        badge = document.createElement('span');
-        actions.prepend(badge);
-      }
+      let badge = row.querySelector('.row-status');
       if (status === 'offline') {
+        if (!badge) {
+          badge = document.createElement('span');
+          const main = row.querySelector('.row-main');
+          if (main) main.appendChild(badge);
+        }
         badge.className = 'row-status offline';
         badge.textContent = 'Off';
         badge.title = offlineReason(station);
-      } else {
-        badge.className = 'row-status online';
-        badge.textContent = '';
-        badge.title = 'Stream aktif saat pengecekan terakhir';
+      } else if (badge) {
+        // Badge online tidak ditampilkan; hanya tanda offline yang tetap ada.
+        badge.remove();
       }
     });
   }
@@ -567,7 +533,7 @@
       }
       const res = await fetch(`${DATA_URL}?t=${Date.now()}`, { cache: 'no-store' });
       if (!res.ok) throw new Error(`HTTP ${res.status}`);
-      const fresh = dedupe(await res.json());
+      const fresh = mergeSourceChannels(dedupe(await res.json()));
       if (!fresh.length) throw new Error('data kosong');
       const sameOrder =
         fresh.length === stations.length &&
@@ -579,9 +545,10 @@
       } else {
         stations = fresh;
         render();
+        renderProvinsi();
       }
       lastRefresh = Date.now();
-      try { storeSet(LAST_REFRESH_KEY, String(lastRefresh)); } catch { /* ignore */ }
+      try { localStorage.setItem(LAST_REFRESH_KEY, String(lastRefresh)); } catch { /* ignore */ }
       let changedExclude = false;
       fresh.forEach((s) => {
         if (excludeMarks[s.id]) {
@@ -611,12 +578,6 @@
       .replace(/"/g, '&quot;').replace(/'/g, '&#39;');
   }
 
-  // Cari baris tanpa menyisipkan id ke selector CSS (id berasal dari data).
-  function findRow(id) {
-    if (!listEl) return null;
-    return Array.from(listEl.querySelectorAll('.row')).find((el) => el.dataset.id === String(id)) || null;
-  }
-
   function regionOf(station) {
     if (station.province && station.province !== 'Indonesia') return station.province;
     return 'Indonesia';
@@ -636,91 +597,26 @@
       .some((v) => String(v).toLowerCase().includes(needle));
   }
 
-  function radioGenre(s) {
-    const name = String(s.name || '').toLowerCase();
-    const tags = Array.isArray(s.tags) ? s.tags.join(' ').toLowerCase() : String(s.tags || '').toLowerCase();
-    const hay = name + ' ' + tags + ' ' + String(s.genre||'').toLowerCase();
-    const map = [
-      ['religious', /relig|islam|quran|qur'an|gospel|church|bible|christ|hindu|buddha/],
-      ['news', /news|berita|talk news|informasi/],
-      ['talk', /talk|podcast|wawancara|diskusi/],
-      ['sports', /sport|bola|football|soccer/],
-      ['jazz', /jazz|smooth jazz/],
-      ['classical', /classic|klasik|symphony|orchestra|baroque/],
-      ['rock', /rock|metal|punk|alternative/],
-      ['hiphop', /hip ?hop|rap|r&b|rnb/],
-      ['dance', /dance|edm|electro|house|trance|techno|club/],
-      ['chill', /chill|lofi|lo-fi|ambient|relax|easy/],
-      ['oldies', /oldies|80s|90s|70s|60s|retro|nostalgia/],
-      ['pop', /pop|hits|top 40|chart/],
-    ];
-    for (const [g, re] of map) if (re.test(hay)) return g;
-    return 'other';
-  }
   function matchesFilter(s, filter) {
     if (filter === 'all') return true;
-    if (filter === 'favorit') return isFavorite(s.id);
-    if (filter.startsWith('genre:')) {
-      if (s.type !== 'radio') return false;
-      return radioGenre(s) === filter.slice(6);
-    }
-    if (filter === 'internasional') return s.type === 'radio' && (s.category === 'internasional' || (String(s.country||'').toUpperCase() !== 'ID' && s.country));
+    // Kategori nasional/regional hanya berlaku untuk kanal Indonesia.
+    if ((filter === 'nasional' || filter === 'regional') &&
+        String(s.country || '').toUpperCase() !== 'ID') return false;
     return s.category === filter;
   }
 
-  // --- Urutan kanal TV: nama / lokasi / kategori ---
+  // Urutan selalu berdasarkan nama.
   function sortItems(items) {
-    if (!isTv) return items;
-    const arr = items.slice();
-    const byName = (a, b) => String(a.name || '')
-      .localeCompare(String(b.name || ''), 'id', { numeric: true, sensitivity: 'base' });
-    if (tvSort === 'location') {
-      arr.sort((a, b) =>
-        String(regionOf(a)).localeCompare(String(regionOf(b)), 'id', { sensitivity: 'base' }) ||
-        String(a.city || '').localeCompare(String(b.city || ''), 'id', { sensitivity: 'base' }) ||
-        byName(a, b));
-    } else if (tvSort === 'category') {
-      arr.sort((a, b) =>
-        String(a.category || 'lainnya').localeCompare(String(b.category || 'lainnya'), 'id', { sensitivity: 'base' }) ||
-        byName(a, b));
-    } else {
-      arr.sort(byName);
-    }
-    return arr;
+    return items.slice().sort((a, b) => String(a.name || '')
+      .localeCompare(String(b.name || ''), 'id', { numeric: true, sensitivity: 'base' }));
   }
 
-  function syncSortUI() {
-    if (!sortGroup) return;
-    sortGroup.querySelectorAll('.sort-btn').forEach((b) => {
-      const active = b.dataset.sort === tvSort;
-      b.classList.toggle('active', active);
-      b.setAttribute('aria-pressed', String(active));
-    });
-  }
-
-  function applySort(value) {
-    tvSort = ['name', 'location', 'category'].includes(value) ? value : 'name';
-    try { storeSet(SORT_KEY, tvSort); } catch { /* ignore */ }
-    syncSortUI();
-    render();
-  }
-
-  function scanScopeStation(s) {
-    // Ruang lingkup Scan Ulang: negara + kategori yang sedang aktif.
-    // EXCLUDE / offline / riwayat buffer sengaja tidak dipakai di sini.
-    return s.type === page &&
-      (!countryFilters.length || countryFilters.includes(String(s.country || '').toUpperCase())) &&
-      matchesFilter(s, pageFilter);
-  }
   function visibleStation(s) {
-    if (isExcluded(s)) return false;
-    // TV hanya menampilkan kanal yang sudah terukur <5 detik; kanal belum
-    // discan tetap tampil agar daftar tidak kosong saat pertama dibuka.
-    if (isTv && bufferStats[s.id] !== undefined && Number(bufferStats[s.id]) >= 5000) return false;
-    const lvl = bufferLevel(bufferStats[s.id]);
+    const country = String(s.country || '').toUpperCase();
     return s.type === page &&
-      !(hideOffline && (statusOf(s) === 'offline' || isGeoBlocked(s) || lvl === 'red' || lvl === 'yellow')) &&
-      (!countryFilters.length || countryFilters.includes(String(s.country || '').toUpperCase())) &&
+      !(hideOffline && (statusOf(s) === 'offline' || isGeoBlocked(s) || isExcluded(s))) &&
+      (!countryFilters.length || countryFilters.includes(country)) &&
+      (!provinceFilter || (s.province || 'Indonesia') === provinceFilter) &&
       matchesFilter(s, pageFilter) &&
       matchesSearch(s, searchQuery);
   }
@@ -728,7 +624,7 @@
   function markPlayingRow() {
     listEl.querySelectorAll('.row.is-playing').forEach((el) => el.classList.remove('is-playing'));
     if (!currentStation) return;
-    const row = findRow(currentStation.id);
+    const row = listEl.querySelector(`.row[data-id="${currentStation.id}"]`);
     if (row) row.classList.add('is-playing');
   }
 
@@ -743,77 +639,43 @@
     row.setAttribute('tabindex', '0');
     row.setAttribute('aria-label', `Putar ${station.name}`);
 
-    const favActive = isFavorite(station.id);
     const ICONS = {
       radio: '<svg viewBox="0 0 24 24" width="19" height="19" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="2" y="8" width="20" height="13" rx="2.5"/><path d="M16 8V5.5A2.5 2.5 0 0 0 13.5 3H9"/><circle cx="8" cy="14.5" r="2.6"/><path d="M14.5 12.5H19M14.5 16.5H19"/></svg>',
       tv: '<svg viewBox="0 0 24 24" width="19" height="19" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="2" y="7" width="20" height="14" rx="2.5"/><path d="M17 2l-5 5-5-5"/></svg>'
     };
     const icon = ICONS[isTv ? 'tv' : 'radio'];
     const logo = station.logo
-      ? `${icon}<img src="${escapeHtml(station.logo)}" alt="" loading="lazy" referrerpolicy="no-referrer" />`
+      ? `${icon}<img src="${escapeHtml(station.logo)}" alt="" loading="lazy" referrerpolicy="no-referrer"
+          onerror="this.remove()" />`
       : icon;
     const statusBadge = status === 'offline'
       ? `<span class="row-status offline" title="${escapeHtml(offlineReason(station))}">Off</span>`
-      : status === 'online'
-        ? '<span class="row-status online" title="Stream aktif saat pengecekan terakhir"></span>'
-        : '';
+      : '';
     const flag = flagEmoji(station.country);
     const flagHtml = flag ? `<span class="row-flag" title="${escapeHtml(station.country || '')}">${flag}</span>` : '';
 
     row.innerHTML = `
+      <span class="row-index" aria-hidden="true"></span>
       <div class="row-logo">${logo}</div>
       <div class="row-main">
         <span class="row-name">${flagHtml}${escapeHtml(station.name)}</span>
         <span class="row-region">${escapeHtml(regionOf(station))}</span>
-      </div>
-      <div class="row-actions">
         ${statusBadge}
-        <button class="row-fav ${favActive ? 'active' : ''}" type="button"
-          aria-label="Favorit ${escapeHtml(station.name)}" aria-pressed="${favActive}">${favActive ? '♥' : '♡'}</button>
-        <button class="row-play" type="button" aria-label="Putar ${escapeHtml(station.name)}">▶</button>
       </div>
     `;
-
-    const logoImg = row.querySelector('.row-logo img');
-    if (logoImg) logoImg.addEventListener('error', () => logoImg.remove());
-
-    const favBtn = row.querySelector('.row-fav');
-    const playBtn = row.querySelector('.row-play');
-    // Di TV, baris adalah satu-satunya target fokus remote.
-    if (isTv) {
-      favBtn.tabIndex = -1;
-      playBtn.tabIndex = -1;
-    }
 
     const play = (e) => {
       if (e) e.stopPropagation();
       playStation(station);
     };
-    const toggleFav = (e) => {
-      if (e) e.stopPropagation();
-      toggleFavorite(station.id);
-      render();
-      const rowAfter = findRow(station.id);
-      if (rowAfter) {
-        const btn = rowAfter.querySelector('.row-fav');
-        if (btn) btn.focus();
-      }
-    };
-    row.addEventListener('click', (e) => {
-      if (e.target.closest('.row-fav')) return;
-      play();
-    });
+    row.addEventListener('click', () => play());
     row.addEventListener('keydown', (e) => {
-      if (e.target.closest('.row-fav')) return;
       const key = e.key;
-      if (key === 'f' || key === 'F') { e.preventDefault(); toggleFav(); return; }
       if (key === 'Enter' || key === ' ') { e.preventDefault(); play(); }
     });
     row.addEventListener('focus', () => {
       row.scrollIntoView({ block: 'nearest', inline: 'nearest' });
     });
-    playBtn.addEventListener('click', play);
-    favBtn.addEventListener('click', toggleFav);
 
     const msBuf = bufferStats[station.id];
     const lvlBuf = bufferLevel(msBuf);
@@ -828,24 +690,17 @@
   }
 
   function render() {
+    // Di mode TV, ingat baris yang sedang fokus agar tidak hilang saat
+    // daftar digambar ulang (fokus elemen yang diganti jatuh ke <body>).
+    const tvFocusId = tvMode && document.activeElement && document.activeElement.dataset
+      ? document.activeElement.dataset.id || ''
+      : '';
     const items = sortItems(stations.filter(visibleStation));
     const frag = document.createDocumentFragment();
-    const groupByAlpha = !gridView && isTv && tvSort === 'name';
-    const showFavSection = pageFilter !== 'favorit';
-    const favItems = showFavSection ? items.filter((s) => isFavorite(s.id)) : [];
-    const restItems = showFavSection ? items.filter((s) => !isFavorite(s.id)) : items;
-
-    if (favItems.length) {
-      const sep = document.createElement('div');
-      sep.className = 'list-group fav-group';
-      sep.setAttribute('role', 'separator');
-      sep.textContent = '★ Favorit';
-      frag.appendChild(sep);
-      favItems.forEach((s) => frag.appendChild(createRow(s)));
-    }
+    const groupByAlpha = !gridView && isTv;
 
     let lastLetter = '';
-    restItems.forEach((s) => {
+    items.forEach((s) => {
       if (groupByAlpha) {
         const raw = String(s.name || '').trim();
         const ch = raw ? raw[0].toUpperCase() : '#';
@@ -864,32 +719,89 @@
     listEl.replaceChildren(frag);
 
     emptyEl.hidden = items.length !== 0;
-    if (countryClear) {
+    if (countryBtn) {
+      countryBtn.hidden = false;
       if (countryFilters.length) {
-        let label = countryFilters.length === 1 ? countryFilters[0] : `${countryFilters.length} negara`;
-        if (countryFilters.length === 1) { try { label = new Intl.DisplayNames(['id'], { type: 'region' }).of(countryFilters[0]) || label; } catch {} }
-        countryClear.hidden = false;
-        countryClear.textContent = `🌍 ${label} ✕`;
+        const flags = countryFilters.map((c) => flagEmoji(c) || '🌐');
+        countryBtn.textContent = countryFilters.length > 1
+          ? `${flags[0]} +${countryFilters.length - 1}`
+          : flags[0];
+        let names = countryFilters.join(', ');
+        try {
+          const display = new Intl.DisplayNames(['id'], { type: 'region' });
+          names = countryFilters.map((c) => display.of(c) || c).join(', ');
+        } catch { /* ignore */ }
+        const label = `Negara: ${names}. Klik untuk pilih negara.`;
+        countryBtn.title = label;
+        countryBtn.setAttribute('aria-label', label);
       } else {
-        countryClear.hidden = true;
-        countryClear.textContent = '';
+        countryBtn.textContent = '🌐';
+        countryBtn.title = 'Semua negara. Klik untuk pilih negara.';
+        countryBtn.setAttribute('aria-label', 'Semua negara. Klik untuk pilih negara.');
       }
     }
     if (countEl) countEl.textContent = `${items.length} ${isTv ? 'kanal' : 'stasiun'}`;
+
+    if (tvMode && !(videoModal && !videoModal.hidden)) {
+      const ae = document.activeElement;
+      const typing = ae && ae.closest && ae.closest('input, textarea');
+      // Pertama kali (WebView bisa menaruh fokus di elemen pertama secara
+      // acak): selalu mulai dari baris kanal. Render berikutnya hanya
+      // mengembalikan fokus bila elemen lama hilang dari DOM.
+      const focusLost = !ae || ae === document.body || !document.contains(ae);
+      if (!typing && (tvInitialFocusPending || focusLost)) {
+        tvInitialFocusPending = false;
+        const row = (!tvInitialFocusPending && tvFocusId && listEl.querySelector(`.row[data-id="${tvFocusId}"]`))
+          || listEl.querySelector('.row.is-playing')
+          || listEl.querySelector('.row');
+        if (row) row.focus();
+      }
+    }
+  }
+
+  // --- Province chips ---
+  function renderProvinsi() {
+    if (!provinsiGrid) return;
+    const map = new Map();
+    pageStations().forEach((s) => {
+      const prov = s.province || 'Indonesia';
+      map.set(prov, (map.get(prov) || 0) + 1);
+    });
+
+    const sorted = Array.from(map.entries()).sort((a, b) => a[0].localeCompare(b[0], 'id'));
+    const frag = document.createDocumentFragment();
+    sorted.forEach(([name, count]) => {
+      const chip = document.createElement('button');
+      chip.type = 'button';
+      chip.className = 'chip' + (provinceFilter === name ? ' active' : '');
+      chip.setAttribute('aria-pressed', String(provinceFilter === name));
+      chip.title = 'Klik lagi untuk menghapus filter';
+      chip.innerHTML = `📍 ${escapeHtml(name)} <span class="n">${count}</span>`;
+      chip.addEventListener('click', () => {
+        provinceFilter = provinceFilter === name ? '' : name;
+        provinsiGrid.querySelectorAll('.chip').forEach((c) => {
+          const active = c === chip && provinceFilter === name;
+          c.classList.toggle('active', active);
+          c.setAttribute('aria-pressed', String(active));
+        });
+        render();
+        document.getElementById('utama').scrollIntoView({ behavior: 'smooth', block: 'start' });
+      });
+      frag.appendChild(chip);
+    });
+    provinsiGrid.replaceChildren(frag);
   }
 
   function applyView() {
+    // TV = grid, Radio = daftar; pengguna tidak bisa mengganti mode tampilan.
     listEl.classList.toggle('view-grid', gridView);
-    if (!viewToggle) return;
-    viewToggle.textContent = gridView ? '☰ Daftar' : '▦ Grid';
-    viewToggle.setAttribute('aria-pressed', String(gridView));
-    viewToggle.title = gridView ? 'Kembali ke tampilan daftar' : 'Ubah ke tampilan grid';
   }
 
   // --- Audio player ---
   function ensureAudio() {
     if (audio) return audio;
     audio = new Audio();
+    audio.volume = 1;
     audio.preload = 'none';
     audio.addEventListener('playing', () => {
       setStatus('Sedang diputar');
@@ -898,7 +810,7 @@
         setBufferStat(currentStation.id, Date.now() - bufferStartAt);
         bufferStartAt = 0; bufferStartStationId = null;
         clearBufferWatchdog();
-        setTimeout(() => { if (scanning) advanceScan(); }, 200);
+        setTimeout(() => { if (scanning) advanceScan(); }, 400);
       }
     });
     audio.addEventListener('pause', () => { if (currentStation) setStatus('Dijeda'); });
@@ -912,13 +824,14 @@
     audio.addEventListener('ended', () => setStatus('Stream berakhir'));
     return audio;
   }
-  function setStatus(msg) { if (fpStatus) fpStatus.textContent = msg; }
+  function setStatus(msg) { if (fpStatus) { fpStatus.textContent = msg; fpStatus.title = msg; } }
   function setOverlayLevel(level) {
     if (!videoOverlay) return;
     videoOverlay.classList.remove('level-green', 'level-yellow', 'level-red');
     if (level) videoOverlay.classList.add('level-' + level);
   }
   function showVideoOverlay(msg, level) {
+    if (tvMode) tvShowGui();
     if (videoOverlayText) videoOverlayText.textContent = msg || 'Memuat…';
     if (level !== undefined) setOverlayLevel(level || '');
     if (videoOverlay) videoOverlay.hidden = false;
@@ -929,215 +842,23 @@
   function setVideoStatus(msg) {
     const m = String(msg || '');
     const watchdogActive = !!(bufferWatchdog || bufferWatchdog2);
-    if (/memuat|buffer|menyimpan|cache|mencoba alternatif|menghubungkan/i.test(m)) {
+    if (/memuat|buffer|mencoba alternatif|menghubungkan/i.test(m)) {
       if (!watchdogActive) showVideoOverlay(m);
       else if (videoOverlayText) videoOverlayText.textContent = m;
     } else if (/sedang ditonton|klik tombol putar|dijeda|stream berakhir/i.test(m)) {
       hideVideoOverlay();
       if (/sedang ditonton/i.test(m)) clearBufferWatchdog();
     } else if (/gagal|tidak tersedia|offline|geo-block/i.test(m)) {
-      // Status bar bawah dihapus; error tetap terlihat singkat di overlay video.
+      clearBufferWatchdog();
       showVideoOverlay(m, 'red');
     }
-    if (/memuat stream|buffer|mencoba alternatif/i.test(m) && !/menyimpan video ke cache/i.test(m)) armBufferWatchdog();
+    if (/memuat stream|buffer|mencoba alternatif/i.test(m)) armBufferWatchdog();
   }
 
   function stopAudio() {
     if (hls) { try { hls.destroy(); } catch { /* ignore */ } hls = null; }
     if (audio) { audio.pause(); audio.removeAttribute('src'); audio.load(); }
-    if (fpPlay) fpPlay.textContent = '▶';
-  }
-
-  // --- Cache video (Cache Storage) ---
-  function videoCacheSupported() {
-    return 'caches' in window && window.isSecureContext;
-  }
-
-  function openVideoCache() {
-    return caches.open(VIDEO_CACHE_NAME);
-  }
-
-  function cachePreset() { return CACHE_PRESETS[cacheSize] || CACHE_PRESETS.off; }
-  async function pruneVideoCache() {
-    try {
-      const preset = cachePreset();
-      if (!preset.enabled) return;
-      const cache = await openVideoCache();
-      const keys = await cache.keys();
-      const extra = keys.length - preset.maxEntries;
-      for (let i = 0; i < extra; i++) await cache.delete(keys[i]);
-    } catch { /* ignore */ }
-  }
-
-  function fetchWithTimeout(url, ms, outerSignal, priority) {
-    const ctrl = new AbortController();
-    const timer = setTimeout(() => ctrl.abort(), ms);
-    if (outerSignal) {
-      if (outerSignal.aborted) ctrl.abort();
-      else outerSignal.addEventListener('abort', () => ctrl.abort(), { once: true });
-    }
-    const opts = { signal: ctrl.signal, cache: 'no-store' };
-    if (priority) opts.priority = priority; // didukung Chromium, diabaikan browser lain
-    return fetch(url, opts).finally(() => clearTimeout(timer));
-  }
-
-  function abortPrefetch() {
-    if (prefetchAbort) {
-      try { prefetchAbort.abort(); } catch { /* ignore */ }
-      prefetchAbort = null;
-    }
-    if (prefetchTimer) { clearTimeout(prefetchTimer); prefetchTimer = null; }
-  }
-
-  function absoluteUrl(url, base) {
-    try { return new URL(url, base || location.href).href; }
-    catch { return String(url || ''); }
-  }
-
-  function playbackBufferedEnd() {
-    if (!videoPlayer) return 0;
-    const t = videoPlayer.currentTime || 0;
-    if (!videoPlayer.buffered || !videoPlayer.buffered.length) return t;
-    let end = t;
-    for (let i = 0; i < videoPlayer.buffered.length; i++) {
-      const s = videoPlayer.buffered.start(i);
-      const e = videoPlayer.buffered.end(i);
-      if (s <= t + 0.25 && e >= t) end = Math.max(end, e);
-    }
-    return end;
-  }
-
-  // Cache hanya segmen (URL unik), bukan playlist live. Playlist yang di-cache
-  // bisa membuat pemutar tertinggal dari live edge dan akhirnya stall.
-  async function prefetchLiveSegments(signal) {
-    if (!cacheVideo || !videoCacheSupported() || !videoHls) return;
-    // Jangan menguras kuota / bandwidth saat jaringan lambat atau hemat data.
-    const conn = navigator.connection || navigator.mozConnection || navigator.webkitConnection;
-    if (conn && (/2g/.test(conn.effectiveType || '') || conn.saveData)) return;
-    const priority = 'high'; // dipanggil setelah playing, bukan saat startup
-    const idx = videoHls.currentLevel >= 0 ? videoHls.currentLevel
-      : (videoHls.autoLevel >= 0 ? videoHls.autoLevel : 0);
-    const level = videoHls.levels && videoHls.levels[idx];
-    const frags = level && level.details && Array.isArray(level.details.fragments)
-      ? level.details.fragments : [];
-    if (!frags.length) return;
-
-    // Mulai dari segmen di luar buffer yang sudah dimuat hls.js.
-    const from = playbackBufferedEnd();
-    const base = level.url || videoHls.url || location.href;
-    const targets = frags
-      .filter((f) => f && f.url && Number(f.start) >= from - 0.25)
-      .slice(0, cachePreset().prefetchSegments || 0)
-      .map((f) => absoluteUrl(f.url, base))
-      .filter((u) => /^https?:/i.test(u) && !/\.m3u8(\?|$)/i.test(u));
-    if (!targets.length) return;
-
-    const cache = await openVideoCache();
-    let cursor = 0;
-    const workers = Array.from({ length: Math.min(3, targets.length) }, async () => {
-      while (cursor < targets.length) {
-        if (signal.aborted) return;
-        const seg = targets[cursor++];
-        try {
-          if (await cache.match(seg)) continue;
-          const res = await fetchWithTimeout(seg, 10000, signal, priority);
-          if (!res.ok) continue;
-          const buf = await res.arrayBuffer();
-          if (signal.aborted) return;
-          await cache.put(seg, new Response(buf, {
-            headers: {
-              'Content-Type': res.headers.get('Content-Type') || 'video/mp2t',
-              'X-TVRadio-Cached-At': String(Date.now()),
-            },
-          }));
-        } catch { /* lanjut ke segmen berikutnya */ }
-      }
-    });
-    await Promise.all(workers);
-    await pruneVideoCache();
-  }
-
-  // Jalan setelah video benar-benar playing, bukan sebelum diputar: tidak ada
-  // kompetisi bandwidth saat startup dan kanal bisa langsung tampil.
-  function scheduleLivePrefetch(station, session) {
-    abortPrefetch();
-    if (!cacheVideo || !videoCacheSupported() || scanning) return;
-    prefetchAbort = new AbortController();
-    const signal = prefetchAbort.signal;
-    prefetchTimer = setTimeout(() => {
-      prefetchTimer = null;
-      if (signal.aborted || session !== videoSession || videoStation !== station) return;
-      prefetchLiveSegments(signal).catch(() => {});
-    }, 800);
-  }
-
-  // Loader hls.js: pakai cache bila ada, simpan respons baru ke cache.
-  function createCachingLoader() {
-    const Base = window.Hls.DefaultConfig.loader;
-
-    function CachingLoader(config) {
-      this.inner = new Base(config);
-      this.stats = this.inner.stats;
-    }
-    CachingLoader.prototype.load = function (context, config, callbacks) {
-      const self = this;
-      const url = context.url;
-      // Hanya segmen video. Playlist live SELALU diambil ulang supaya live edge tidak basi.
-      const isSegment = context.type === 'fragment' && !/\.m3u8(\?|$)/i.test(url);
-      const canCache = cacheVideo && isSegment && /^https?:/i.test(url) &&
-        context.rangeStart == null && context.rangeEnd == null;
-      if (!canCache) { self.inner.load(context, config, callbacks); return; }
-
-      openVideoCache().then((cache) => cache.match(url)).then((hit) => {
-        const cachedAt = hit ? Number(hit.headers.get('X-TVRadio-Cached-At') || 0) : 0;
-        const fresh = Boolean(cachedAt && Date.now() - cachedAt < SEGMENT_CACHE_TTL_MS);
-        if (fresh) {
-          hit.arrayBuffer().then((data) => {
-            const stats = self.inner.stats;
-            stats.loaded = data.byteLength;
-            stats.total = data.byteLength;
-            stats.loading.start = stats.loading.start || performance.now();
-            stats.loading.first = performance.now();
-            stats.loading.end = performance.now();
-            stats.bwEstimate = Math.max(stats.bwEstimate || 0, 8000000);
-            callbacks.onSuccess({ url, data, code: 200 }, stats, context, hit);
-          }).catch(() => self.inner.load(context, config, callbacks));
-          return;
-        }
-        const wrapped = {
-          onSuccess(response, stats, ctx, networkDetails) {
-            try {
-              if (response && response.data != null) {
-                const body = typeof response.data === 'string' ? response.data : response.data.slice(0);
-                const headers = { 'X-TVRadio-Cached-At': String(Date.now()) };
-                const ct = networkDetails && networkDetails.getResponseHeader
-                  ? networkDetails.getResponseHeader('Content-Type') : null;
-                if (ct) headers['Content-Type'] = ct;
-                cache.put(url, new Response(body, { headers })).then(pruneVideoCache).catch(() => {});
-              }
-            } catch { /* ignore */ }
-            callbacks.onSuccess(response, stats, ctx, networkDetails);
-          },
-          onError: callbacks.onError,
-          onTimeout: callbacks.onTimeout,
-          onProgress: callbacks.onProgress,
-        };
-        self.inner.load(context, config, wrapped);
-      }).catch(() => self.inner.load(context, config, callbacks));
-    };
-    CachingLoader.prototype.abort = function () {
-      try { this.inner.abort(); } catch { /* ignore */ }
-    };
-    CachingLoader.prototype.destroy = function () {
-      try { this.inner.destroy(); } catch { /* ignore */ }
-    };
-    CachingLoader.prototype.getCacheAge = function () {
-      return this.inner.getCacheAge ? this.inner.getCacheAge() : null;
-    };
-    CachingLoader.prototype.getResponseHeader = function (name) {
-      return this.inner.getResponseHeader ? this.inner.getResponseHeader(name) : null;
-    };
-    return CachingLoader;
+    fpPlay.textContent = '▶';
   }
 
   function visibleTvItems() {
@@ -1153,14 +874,6 @@
     if (bufferWatchdog) { clearTimeout(bufferWatchdog); bufferWatchdog = null; }
     if (bufferWatchdog2) { clearTimeout(bufferWatchdog2); bufferWatchdog2 = null; }
     if (scanTimer) { clearTimeout(scanTimer); scanTimer = null; }
-    if (fragRecoveryTimer) { clearTimeout(fragRecoveryTimer); fragRecoveryTimer = null; }
-  }
-  // hls.js dipasang ulang tiap ganti kanal: listener lama harus dilepas.
-  function detachVideoStalled() {
-    if (videoStalledHandler && videoPlayer) {
-      try { videoPlayer.removeEventListener('stalled', videoStalledHandler); } catch { /* ignore */ }
-    }
-    videoStalledHandler = null;
   }
   function armBufferWatchdog() {
     if (bufferWatchdog || bufferWatchdog2 || scanTimer) return;
@@ -1187,11 +900,8 @@
       scanTimer = setTimeout(() => {
         scanTimer = null;
         if (session !== videoSession || videoStation !== station) return;
-        // 10 detik tanpa gambar = kanal bermasalah: EXCLUDE dan lanjut scan.
-        markScanBad(station, 'Scan timeout 10s');
-        showVideoOverlay('Scan: timeout 10s · kanal dilewati', 'red');
-        clearBufferWatchdog();
-        clearScanFailSafe();
+        setBufferStat(station.id, 10000);
+        showVideoOverlay('Scan: timeout 10s', 'red');
         setTimeout(() => { if (scanning) advanceScan(); }, 250);
       }, 10000);
       return;
@@ -1242,34 +952,47 @@
     if (!isTv) return;
     const items = visibleTvItems();
     if (!items.length) return;
-    const idx = videoStation ? items.findIndex((s) => s.id === videoStation.id) : -1;
-    const next = idx < 0 ? 0 : (idx + delta + items.length) % items.length;
-    glowNavBtn(delta < 0 ? videoPrev : videoNext);
-    playVideo(items[next]);
+    const dir = delta < 0 ? -1 : 1;
+    let target = null;
+    if (videoStation) {
+      // Kanal aktif bisa sudah hilang dari daftar terlihat sebelum pindah:
+      // buffering >10 detik menandainya offline/excluded (watchdog memanggil
+      // markOffline()+excludeStation() lalu switchVideoBy(1)), begitu juga
+      // saat semua stream gagal. Indeksnya lalu -1 dan kode lama melompat
+      // ke items[0]. Karena itu posisi dicari di urutan lengkap semua kanal
+      // TV, lalu berjalan searah delta sampai menemukan kanal yang terlihat.
+      const visibleIds = new Set(items.map((s) => s.id));
+      const ordered = sortItems(pageStations());
+      const idx = ordered.findIndex((s) => s.id === videoStation.id);
+      if (idx >= 0) {
+        for (let step = 1; step <= ordered.length && !target; step++) {
+          const cand = ordered[(((idx + dir * step) % ordered.length) + ordered.length) % ordered.length];
+          if (visibleIds.has(cand.id)) target = cand;
+        }
+      } else {
+        // Kanal aktif sudah tidak ada di data sama sekali (mis. refresh):
+        // pakai posisi sisipan namanya dalam urutan nama.
+        const cmp = (a, b) => String(a || '').localeCompare(String(b || ''), 'id', { numeric: true, sensitivity: 'base' });
+        if (dir > 0) {
+          target = items.find((s) => cmp(s.name, videoStation.name) > 0) || items[0];
+        } else {
+          for (let i = items.length - 1; i >= 0 && !target; i--) {
+            if (cmp(items[i].name, videoStation.name) < 0) target = items[i];
+          }
+          if (!target) target = items[items.length - 1];
+        }
+      }
+    }
+    if (!target) target = dir > 0 ? items[0] : items[items.length - 1];
+    glowNavBtn(dir < 0 ? videoPrev : videoNext);
+    playVideo(target);
   }
 
   function setScanMode(on) {
     if (scanModeTimer) { clearTimeout(scanModeTimer); scanModeTimer = null; }
-    const active = Boolean(on);
-    if (videoModal) {
-      videoModal.classList.toggle('scan-mode', active);
-      videoModal.classList.toggle('scan-preview', active && scanPreview);
-      videoModal.classList.toggle('scan-progress-only', active && !scanPreview);
-    }
-    if (scanProgress) scanProgress.hidden = !active;
-    if (scanList) {
-      scanList.hidden = !active || !scanPreview;
-      if (!active) scanList.innerHTML = '';
-    }
-    if (active) updateScanProgress();
-  }
-  function setScanPreview(value, notify) {
-    scanPreview = value !== 'progress';
-    const mode = scanPreview ? 'preview' : 'progress';
-    if (scanModeSelect) scanModeSelect.value = mode;
-    try { storeSet(SCAN_MODE_KEY, mode); } catch { /* ignore */ }
-    if (scanning) setScanMode(true);
-    if (notify) toast(scanPreview ? 'Scan: preview video kecil' : 'Scan: progress bar saja');
+    if (videoModal) videoModal.classList.toggle('scan-mode', !!on);
+    if (scanProgress) scanProgress.hidden = !on;
+    if (scanList) { scanList.hidden = !on; if (!on) scanList.innerHTML = ''; }
   }
   function renderScanList() {
     if (!scanList) return;
@@ -1290,13 +1013,8 @@
     const total = scanQueue.length || 1;
     const done = Math.min(scanIndex + 1, total);
     const pct = Math.round((done / total) * 100);
-    const current = scanQueue[scanIndex];
     if (scanProgressFill) scanProgressFill.style.width = pct + '%';
-    if (scanProgressText) {
-      const label = scanning ? `Scanning ${done}/${total}` : `Selesai ${total}/${total}`;
-      scanProgressText.textContent = scanning && !scanPreview && current
-        ? `${label} · ${current.name || ''}` : label;
-    }
+    if (scanProgressText) scanProgressText.textContent = scanning ? `Scanning ${done}/${total}` : `Selesai ${total}/${total}`;
     if (scanList) {
       scanList.querySelectorAll('.scan-item').forEach((el, i) => {
         el.classList.toggle('active', i === scanIndex);
@@ -1309,106 +1027,69 @@
       if (active) active.scrollIntoView({ block: 'nearest' });
     }
   }
-  function resetScanButtons() {
-    scanOwnerBtn = null;
-    if (scanBtn) { scanBtn.classList.remove('busy'); scanBtn.textContent = '🔍 Scan Kanal'; }
-    if (rescanBtn) { rescanBtn.classList.remove('busy'); rescanBtn.textContent = '♻️ Scan Ulang'; }
-  }
-  function setScanButtonsBusy(owner) {
-    scanOwnerBtn = owner || scanBtn;
-    [scanBtn, rescanBtn].forEach((btn) => {
-      if (!btn) return;
-      const active = btn === scanOwnerBtn;
-      btn.classList.toggle('busy', active);
-      btn.textContent = active
-        ? `⏳ Scan 1/${scanQueue.length}`
-        : (btn === scanBtn ? '🔍 Scan Kanal' : '♻️ Scan Ulang');
-    });
-  }
-  function updateScanButtonProgress() {
-    if (scanOwnerBtn) scanOwnerBtn.textContent = `⏳ Scan ${scanIndex + 1}/${scanQueue.length}`;
-  }
   function stopScan(msg) {
     scanning = false;
-    if (videoPlayer) videoPlayer.muted = scanPrevMuted;
-    clearScanFailSafe();
     if (scanProgressFill) scanProgressFill.style.width = '100%';
     if (scanProgressText) scanProgressText.textContent = 'Scan selesai';
     scanModeTimer = setTimeout(() => { scanModeTimer = null; setScanMode(false); }, 800);
     scanQueue = [];
     scanIndex = 0;
     scanAdvanceLock = 0;
-    resetScanButtons();
+    if (scanBtn) { scanBtn.classList.remove('busy'); scanBtn.textContent = '🔍 Scan Kanal'; }
     if (msg) toast(msg);
   }
   function advanceScan() {
     if (!scanning) return;
     const now = Date.now();
-    if (now - scanAdvanceLock < 500) return;
+    if (now - scanAdvanceLock < 800) return;
     scanAdvanceLock = now;
-    clearScanFailSafe();
     scanIndex++;
     if (scanIndex >= scanQueue.length) {
       stopScan(`Scan selesai: ${scanQueue.length} kanal`);
       return;
     }
     const st = scanQueue[scanIndex];
-    updateScanButtonProgress();
+    if (scanBtn) scanBtn.textContent = `⏳ Scan ${scanIndex + 1}/${scanQueue.length}`;
     updateScanProgress();
     scanInternalPlay = true;
     playStation(st);
     scanInternalPlay = false;
-    armScanFailSafe(st);
   }
-  function beginScan(items, full, owner) {
-    if (!items.length) {
-      toast(full ? 'Tidak ada kanal untuk discan ulang' : 'Semua kanal sudah pernah discan');
-      return;
-    }
+  function startScan() {
+    if (scanning) { stopScan('Scan dihentikan'); return; }
+    const items = stations.filter(visibleStation);
+    if (!items.length) { toast('Tidak ada kanal untuk discan'); return; }
     scanning = true;
-    scanPrevMuted = videoPlayer ? videoPlayer.muted : false;
-    if (videoPlayer) videoPlayer.muted = true; // scan banyak kanal: jangan menyuarakan audio
     scanQueue = items.slice();
     scanIndex = 0;
-    setScanButtonsBusy(owner);
-    toast(full
-      ? `Scan ulang ${scanQueue.length} kanal pada negara/kategori aktif (termasuk EXCLUDE)…`
-      : `Mulai scan ${scanQueue.length} kanal (melewati yang sudah discan)…`);
+    if (scanBtn) { scanBtn.classList.add('busy'); scanBtn.textContent = `⏳ Scan 1/${scanQueue.length}`; }
+    toast(`Mulai scan ${scanQueue.length} kanal…`);
     setScanMode(isTv);
     if (isTv) { renderScanList(); updateScanProgress(); }
     scanInternalPlay = true;
     playStation(scanQueue[0]);
     scanInternalPlay = false;
-    armScanFailSafe(scanQueue[0]);
-  }
-  function startScan() {
-    if (scanning) { stopScan('Scan dihentikan'); return; }
-    const items = stations.filter((s) => visibleStation(s) && bufferStats[s.id] === undefined);
-    beginScan(items, false, scanBtn);
-  }
-  function startFullScan() {
-    if (scanning) { stopScan('Scan dihentikan'); return; }
-    // Tetap pada negara + kategori aktif, tapi kembalikan kanal EXCLUDE dan
-    // hapus penilaian lama sebelum memindai ulang semuanya dalam scope itu.
-    const items = stations.filter(scanScopeStation);
-    if (!items.length) { toast('Tidak ada kanal pada negara/kategori ini untuk discan ulang'); return; }
-    clearScanVerdicts(items);
-    beginScan(items, true, rescanBtn);
   }
 
   function closeVideo() {
+    const backId = tvMode && videoStation ? videoStation.id : null;
     videoSession++;
     clearBufferWatchdog();
-    detachVideoStalled();
-    abortPrefetch();
     videoStation = null;
     if (videoHls) { try { videoHls.destroy(); } catch { /* ignore */ } videoHls = null; }
-    if (videoPlayer) { try { videoPlayer.pause(); videoPlayer.removeAttribute('src'); videoPlayer.load(); } catch { /* ignore */ } }
+    if (videoPlayer) { videoPlayer.pause(); videoPlayer.removeAttribute('src'); videoPlayer.load(); }
     syncCcUi();
-    syncQualityUi();
-    syncVideoFav();
-    if (videoModal) videoModal.hidden = true;
+    videoModal.hidden = true;
     document.body.classList.remove('video-open');
+    if (tvMode) {
+      if (guiHideTimer) { clearTimeout(guiHideTimer); guiHideTimer = null; }
+      videoModal.classList.remove('gui-hidden');
+      if (videoPlayer) videoPlayer.setAttribute('controls', '');
+    }
+    if (backId && listEl) {
+      const row = listEl.querySelector(`.row[data-id="${backId}"]`) || listEl.querySelector('.row');
+      if (row) row.focus();
+    }
   }
 
   // Susun daftar candidate stream: utama dulu, baru alternatif dari playlist eksternal.
@@ -1424,25 +1105,26 @@
   function playVideo(station) {
     videoSession++;
     clearBufferWatchdog();
-    detachVideoStalled();
-    abortPrefetch();
     if (audio) { audio.pause(); audio.removeAttribute('src'); audio.load(); }
     if (hls) { try { hls.destroy(); } catch { /* ignore */ } hls = null; }
+    if (videoHls) { try { videoHls.destroy(); } catch { /* ignore */ } videoHls = null; }
     currentStation = null;
     markPlayingRow();
     fp.hidden = true;
     videoStation = station;
-    if (scanning && videoPlayer) videoPlayer.muted = true;
     document.body.classList.remove('player-open');
     document.body.classList.add('video-open');
 
     videoTitle.textContent = station.name || 'Channel TV';
     videoSub.textContent = regionOf(station);
     videoModal.hidden = false;
+    if (tvMode && videoPlayer) {
+      videoPlayer.tabIndex = -1;
+      try { videoPlayer.focus({ preventScroll: true }); } catch { videoPlayer.focus(); }
+      tvShowGui();
+    }
     setVideoStatus('Memuat stream…');
     syncCcUi();
-    syncQualityUi();
-    syncVideoFav();
 
     loadAlternatives();
     if (!station.stream && (!Array.isArray(station.alternatives) || !station.alternatives.length)) {
@@ -1457,18 +1139,16 @@
 
   async function tryNextStream(station, index) {
     if (videoStation !== station) return;
-    const allCandidates = streamCandidates(station);
-    // Scan: cukup stream utama + 1 alternatif supaya satu kanal tidak makan
-    // beberapa kali watchdog 10 detik. Alternatif lain tetap dipakai saat menonton.
-    const candidates = scanning ? allCandidates.slice(0, 2) : allCandidates;
-    if (scanning) armScanFailSafe(station);
+    if (videoHls) { try { videoHls.destroy(); } catch { /* ignore */ } videoHls = null; }
+    const candidates = streamCandidates(station);
     if (index >= candidates.length) {
       setVideoStatus('Semua stream gagal diputar. Kanal mungkin offline atau geo-blocked.');
-      markScanBad(station, 'Semua alternatif gagal (geo-blocked/CORS).');
-      clearBufferWatchdog();
-      clearScanFailSafe();
+      markOffline(station, 'Semua alternatif gagal (geo-blocked/CORS).');
+      excludeStation(station, 'Semua alternatif gagal');
       if (scanning) {
-        setTimeout(() => { if (scanning) advanceScan(); }, 250);
+        setBufferStat(station.id, 10000);
+        clearBufferWatchdog();
+        setTimeout(() => { if (scanning) advanceScan(); }, 350);
       }
       return;
     }
@@ -1484,12 +1164,6 @@
         markOnline(station);
         syncCcUi(); applyCc();
       }).catch((err) => {
-        if (scanning) {
-          markScanBad(station, 'Tidak bisa diputar');
-          clearBufferWatchdog(); clearScanFailSafe();
-          setTimeout(() => { if (scanning) advanceScan(); }, 250);
-          return;
-        }
         setVideoStatus('Klik tombol putar pada video.');
         videoPlayer.onerror = () => tryNextStream(station, index + 1);
       });
@@ -1513,76 +1187,6 @@
       || tracks.find(t => t.lang === 'eng')
       || null;
   }
-  // --- Kualitas video ---
-  // Disimpan sebagai tinggi (480p/720p), bukan index level: index tiap kanal berbeda.
-  const QUALITY_PRESETS = [
-    ['auto', 'Auto (≤720p)'],
-    ['480p', '480p (awal)'],
-    ['720p', '720p'],
-    ['max', 'Tertinggi'],
-  ];
-  function qualityTargetHeight(pref) {
-    if (/^h:\d+$/.test(pref || '')) return Number(pref.slice(2));
-    if (pref === '480p') return 480;
-    if (pref === '720p') return 720;
-    if (pref === 'max') return Infinity;
-    return 720; // auto
-  }
-  function pickLevelIndex(levels, target) {
-    const usable = levels.map((l, i) => ({ i, h: Number(l.height) || 0, bw: Number(l.bitrate) || 0 }))
-      .filter((x) => x.h > 0);
-    if (!usable.length) return -1;
-    const byBw = (a, b) => b.bw - a.bw || b.h - a.h || a.i - b.i;
-    if (target === Infinity) return usable.slice().sort(byBw)[0].i;
-    const exact = usable.filter((x) => x.h === target).sort(byBw)[0];
-    if (exact) return exact.i;
-    const below = usable.filter((x) => x.h < target).sort((a, b) => b.h - a.h || b.bw - a.bw)[0];
-    if (below) return below.i;
-    return usable.slice().sort((a, b) => a.h - b.h || b.bw - a.bw)[0].i;
-  }
-  function syncQualityUi() {
-    if (!videoQuality) return;
-    const levels = (videoHls && Array.isArray(videoHls.levels)) ? videoHls.levels : [];
-    videoQuality.innerHTML = '';
-    QUALITY_PRESETS.forEach(([value, label]) => {
-      const opt = document.createElement('option');
-      opt.value = value; opt.textContent = label;
-      videoQuality.appendChild(opt);
-    });
-    const heights = Array.from(new Set(levels.map((l) => Number(l.height) || 0).filter(Boolean)))
-      .sort((a, b) => a - b);
-    heights.forEach((h) => {
-      if (h === 480 || h === 720) return;
-      const opt = document.createElement('option');
-      opt.value = `h:${h}`; opt.textContent = `${h}p`;
-      videoQuality.appendChild(opt);
-    });
-    const wanted = normalizeQualityPref(qualityPref);
-    const dynamicHeight = /^h:(\d+)$/.exec(wanted || '');
-    const available = QUALITY_PRESETS.some(([v]) => v === wanted) ||
-      (dynamicHeight && heights.includes(Number(dynamicHeight[1])));
-    videoQuality.value = available ? wanted : QUALITY_DEFAULT;
-    videoQuality.disabled = levels.length === 0;
-  }
-  function applyQualityPref() {
-    if (!videoHls) return -1;
-    const levels = videoHls.levels || [];
-    const pref = normalizeQualityPref(qualityPref);
-    let idx = -1;
-    if (pref === 'max') {
-      videoHls.autoLevelCapping = -1;
-      videoHls.currentLevel = -1;
-    } else {
-      idx = pickLevelIndex(levels, qualityTargetHeight(pref));
-      // Cap (bukan kunci currentLevel) agar ABR tetap bisa turun saat jaringan jelek.
-      videoHls.autoLevelCapping = idx;
-      videoHls.currentLevel = -1;
-      if (idx >= 0) videoHls.nextLoadLevel = idx;
-    }
-    syncQualityUi();
-    return idx;
-  }
-
   function syncCcUi() {
     const tracks = ccTracks();
     const has = tracks.length > 0;
@@ -1639,7 +1243,7 @@
       });
     }
     if (target) { ccTrackId = target.id; }
-    try { storeSet(CC_KEY, ccEnabled ? (target ? target.lang || target.id : 'en') : 'off'); } catch {}
+    try { localStorage.setItem(CC_KEY, ccEnabled ? (target ? target.lang || target.id : 'en') : 'off'); } catch {}
     syncCcUi();
   }
   function setupCcListeners() {
@@ -1666,157 +1270,139 @@
     }
   }
   setupCcListeners();
-  if (videoQuality) {
-    videoQuality.addEventListener('change', () => {
-      qualityPref = normalizeQualityPref(videoQuality.value);
-      try { storeSet(QUALITY_KEY, qualityPref); } catch {}
-      applyQualityPref();
-    });
+
+  // Beban encoder/decoder dibatasi maks 480p: ABR hls.js tidak boleh naik
+  // melebihi tinggi ini (varian 480p ≈ 410 ribu piksel vs 720p ≈ 920 ribu piksel).
+  const MAX_HLS_HEIGHT = 480;
+  function capHlsHeight(hls) {
+    try {
+      const levels = (hls.levels || []).map((l, i) => ({ i, h: l.height || 0 }));
+      let cap = null;
+      for (const l of levels) {
+        if (l.h > 0 && l.h <= MAX_HLS_HEIGHT && (!cap || l.h > cap.h || (l.h === cap.h && l.i > cap.i))) cap = l;
+      }
+      if (cap) hls.autoLevelCapping = cap.i;
+      // Semua varian di atas 480p: pakai varian terendah yang tersedia.
+      else if (levels.length) hls.autoLevelCapping = 0;
+    } catch { /* ignore */ }
   }
 
-  // Saat scan, failure harus cepat terlihat. Watchdog aplikasi tetap 10 detik;
-  // override ini hanya mempercepat error jaringan sampai ke watchdog.
-  function scanHlsOverrides() {
-    return {
-      manifestLoadingTimeOut: 3000,
-      manifestLoadingMaxRetry: 0,
-      levelLoadingTimeOut: 3000,
-      levelLoadingMaxRetry: 0,
-      fragLoadingTimeOut: 4000,
-      fragLoadingMaxRetry: 1,
-      fragLoadingMaxRetryTimeout: 1000,
-      testBandwidth: false,
-      lowLatencyMode: true,
-    };
-  }
-
-  // Konfigurasi hls.js: buffer depan besar + ABR konservatif. Kualitas diatur
-  // lewat applyQualityPref() sebelum fragment mulai dimuat (default 480p).
-  function stableHlsConfig(extra) {
-    const preset = cachePreset();
+  // Konfigurasi hls.js: cepat mulai, stabil saat jaringan jelek, max 480p.
+  function stableHlsConfig() {
     const cfg = {
       enableWorker: true,
       lowLatencyMode: false,
       startLevel: 0,
       capLevelToPlayerSize: false,
       autoStartLoad: true,
-      maxBufferLength: preset.maxBufferLength || 60,
-      maxMaxBufferLength: preset.maxMaxBufferLength || 120,
-      maxBufferSize: preset.maxBufferSize || (60 * 1000 * 1000),
+      // Mulai dari varian terendah, lalu naik pelan-pelan mengikuti bandwidth.
+      abrEwmaDefaultEstimate: 250000,
+      abrEwmaFastLive: 4,
+      abrEwmaSlowLive: 12,
+      abrEwmaFastVoD: 4,
+      abrEwmaSlowVoD: 12,
+      abrBandWidthFactor: 0.9,
+      abrBandWidthUpFactor: 0.55,
+      // Buffer tetap hemat bandwidth tanpa menyimpan video ke Cache Storage.
+      maxBufferLength: 30,
+      maxMaxBufferLength: 60,
+      maxBufferSize: 30 * 1000 * 1000,
       backBufferLength: 30,
-      maxBufferHole: 2,
+      maxBufferHole: 1.5,
       highBufferWatchdogPeriod: 2,
-      liveSyncDurationCount: 4,
-      // ABR konservatif: turun cepat, naik pelan → lebih sedikit rebuffering.
-      abrEwmaDefaultEstimate: 1500000,
-      abrBandWidthFactor: 0.75,
-      abrBandWidthUpFactor: 0.5,
       fragLoadingTimeOut: 20000,
       manifestLoadingTimeOut: 15000,
       levelLoadingTimeOut: 15000,
-      fragLoadingMaxRetry: 3,
-      fragLoadingMaxRetryTimeout: 6000,
+      fragLoadingMaxRetry: 6,
+      fragLoadingMaxRetryTimeout: 15000,
       manifestLoadingMaxRetry: 4,
       manifestLoadingMaxRetryTimeout: 12000,
       levelLoadingMaxRetry: 4,
       levelLoadingMaxRetryTimeout: 12000,
       startFragPrefetch: true,
-      testBandwidth: false,
+      testBandwidth: true,
       progressive: true,
       enableWebVTT: true,
       appendErrorMaxRetry: 3,
       nudgeOffset: 0.1,
       nudgeMaxRetry: 5,
     };
-    if (extra) Object.assign(cfg, extra);
     return cfg;
   }
 
   async function startHlsVideo(station, url, session, index, total) {
     if (session !== videoSession || videoStation !== station) return;
-    const useCacheLoader = cachePreset().enabled && videoCacheSupported();
     setVideoStatus('Memuat stream…');
 
-    // Manifest tetap diunduh, tapi fragment ditunda sampai kualitas diterapkan.
-    // Tanpa ini hls.js mulai di level 0 (bisa bukan 480p).
-    const cfg = stableHlsConfig({
-      ...(scanning ? scanHlsOverrides() : {}),
-      autoStartLoad: false,
-      ...(useCacheLoader ? { loader: createCachingLoader() } : {}),
-    });
+    const cfg = stableHlsConfig();
     cfg.startLevel = 0;
 
     videoHls = new window.Hls(cfg);
     videoHls.loadSource(url);
     videoHls.attachMedia(videoPlayer);
     let resolved = false;
-    videoHls.on(window.Hls.Events.SUBTITLE_TRACKS_UPDATED, () => { syncCcUi(); applyCc(); });
-    videoHls.on(window.Hls.Events.SUBTITLE_TRACK_LOADED, () => { syncCcUi(); });
-    videoHls.on(window.Hls.Events.LEVELS_UPDATED, () => { applyQualityPref(); });
-    // ABR bisa pindah level; jadwalkan ulang prefetch agar tidak memuat segmen
-    // dari level lama yang sudah tidak dipakai pemutar.
-    videoHls.on(window.Hls.Events.LEVEL_SWITCHED, () => {
-      if (!scanning && videoStation === station && session === videoSession) {
-        scheduleLivePrefetch(station, session);
-      }
-    });
-    videoHls.on(window.Hls.Events.MANIFEST_PARSED, () => {
-      if (resolved) return;
+    let playingMarked = false;
+    let startTimer = null;
+
+    // Deadline khusus saat membuka stream: host mati tidak boleh menggantung
+    // sampai timeout hls.js habis. Setelah video pernah berputar, watchdog biasa yang bekerja.
+    startTimer = setTimeout(() => {
+      startTimer = null;
+      if (playingMarked || resolved || session !== videoSession || videoStation !== station) return;
+      setVideoStatus('Stream lambat, mencoba alternatif…');
+      tryNextStream(station, index + 1);
+    }, 7000);
+
+    const markPlaying = () => {
+      if (playingMarked || session !== videoSession || videoStation !== station) return;
+      playingMarked = true;
       resolved = true;
-      syncQualityUi();
-      applyQualityPref(); // mengisi nextLoadLevel dengan level 480p
-      syncCcUi();
-      applyCc();
-      try { videoHls.startLoad(); } catch { /* ignore */ }
+      clearTimeout(startTimer); startTimer = null;
+      // Setelah kualitas terendah berputar, lepas kunci manual agar ABR bekerja.
+      try { if (videoHls) videoHls.currentLevel = -1; } catch { /* ignore */ }
       setVideoStatus('Sedang ditonton');
       markOnline(station);
+      clearBufferWatchdog();
+      syncCcUi();
+      applyCc();
+    };
+    videoPlayer.addEventListener('playing', markPlaying, { once: true });
+
+    videoHls.on(window.Hls.Events.SUBTITLE_TRACKS_UPDATED, () => { syncCcUi(); applyCc(); });
+    videoHls.on(window.Hls.Events.SUBTITLE_TRACK_LOADED, () => { syncCcUi(); });
+    videoHls.on(window.Hls.Events.MANIFEST_PARSED, () => {
+      if (session !== videoSession || videoStation !== station) return;
+      try {
+        capHlsHeight(videoHls);
+        // startLevel 0 + nextLoadLevel 0 memaksa segmen pertama dari varian terendah.
+        // ABR dilepas di event 'playing' lewat currentLevel = -1.
+        videoHls.nextLoadLevel = 0;
+        videoHls.startLoad(0);
+      } catch { /* ignore */ }
+      syncCcUi();
+      applyCc();
+      setVideoStatus('Memuat video…');
       videoPlayer.play().catch(() => setVideoStatus('Klik tombol putar pada video.'));
     });
     videoHls.on(window.Hls.Events.ERROR, (_, data) => {
-      if (!data) return;
-      if (data.fatal) {
-        if (!resolved) {
-          resolved = true;
-          abortPrefetch();
-          if (scanning) {
-            markScanBad(station, 'HLS fatal error');
-            clearBufferWatchdog(); clearScanFailSafe();
-            setTimeout(() => { if (scanning) advanceScan(); }, 250);
-            return;
-          }
-          tryNextStream(station, index + 1);
-        }
-        return;
-      }
-      // Non-fatal: segmen gagal / append error. Jangan diam sampai watchdog.
-      if (!scanning && session === videoSession && videoStation === station &&
-          /fragLoadError|fragParseError|bufferAppendError|bufferFullError/i.test(String(data.details || ''))) {
-        if (fragRecoveryTimer) clearTimeout(fragRecoveryTimer);
-        fragRecoveryTimer = setTimeout(() => {
-          fragRecoveryTimer = null;
-          if (session !== videoSession || videoStation !== station || videoModal.hidden) return;
-          try { videoHls.startLoad(); } catch { /* ignore */ }
-        }, 300);
+      if (resolved || session !== videoSession || videoStation !== station) return;
+      if (data && data.fatal) {
+        resolved = true;
+        clearTimeout(startTimer); startTimer = null;
+        tryNextStream(station, index + 1);
       }
     });
     const onStalled = () => {
-      if (!videoStation || videoStation !== station || videoModal.hidden) return;
+      if (resolved || !videoStation || videoStation !== station) return;
       showVideoOverlay('Buffering… mencoba memulihkan');
       try { videoHls.startLoad(); } catch {}
       armBufferWatchdog();
     };
-    detachVideoStalled();
-    videoStalledHandler = onStalled;
     videoPlayer.addEventListener('stalled', onStalled);
     videoPlayer.addEventListener('error', () => {
-      if (resolved) return;
+      if (resolved || session !== videoSession || videoStation !== station) return;
       resolved = true;
-      if (scanning) {
-        markScanBad(station, 'Video error');
-        clearBufferWatchdog(); clearScanFailSafe();
-        setTimeout(() => { if (scanning) advanceScan(); }, 250);
-        return;
-      }
+      clearTimeout(startTimer); startTimer = null;
       tryNextStream(station, index + 1);
     }, { once: true });
   }
@@ -1825,7 +1411,7 @@
     clearBufferWatchdog();
     bufferStartAt = Date.now();
     bufferStartStationId = station.id;
-    armScanFailSafe(station);
+    
     bufferWatchdog = setTimeout(() => {
       bufferWatchdog = null;
       if (!scanning || !currentStation || currentStation.id !== station.id) return;
@@ -1841,9 +1427,8 @@
     scanTimer = setTimeout(() => {
       scanTimer = null;
       if (!scanning || !currentStation || currentStation.id !== station.id) return;
-      markScanBad(station, 'Scan timeout 10s');
-      setStatus('Scan: timeout 10s, lanjut…');
-      clearScanFailSafe();
+      setBufferStat(station.id, 10000);
+      setStatus('Scan: timeout 10s');
       setTimeout(() => { if (scanning) advanceScan(); }, 250);
     }, 10000);
   }
@@ -1872,25 +1457,22 @@
     const isHls = /\.m3u8(\?|$)/i.test(url) || /chunklist|\.mpd/i.test(url);
 
     if (isHls && window.Hls && window.Hls.isSupported()) {
-      hls = new window.Hls(stableHlsConfig(scanning ? scanHlsOverrides() : undefined));
+      hls = new window.Hls(stableHlsConfig());
       hls.loadSource(url);
       hls.attachMedia(a);
       hls.on(window.Hls.Events.MANIFEST_PARSED, () => {
+        capHlsHeight(hls);
         a.play().catch(() => setStatus('Tekan tombol putar untuk memulai.'));
       });
       hls.on(window.Hls.Events.ERROR, (_, data) => {
         if (data && data.fatal) {
           setStatus('Gagal memutar stream.');
-          if (scanning) { markScanBad(station, 'Audio fatal error'); clearScanFailSafe(); setTimeout(() => { if (scanning) advanceScan(); }, 250); return; }
           markOffline(station, 'Gagal diputar di browser ini (bisa geo-blocked/CORS).');
         }
       });
     } else {
       a.src = url;
-      a.play().catch(() => {
-        if (scanning) { markScanBad(station, 'Audio gagal diputar'); clearScanFailSafe(); setTimeout(() => { if (scanning) advanceScan(); }, 250); return; }
-        setStatus('Tekan tombol putar untuk memulai.');
-      });
+      a.play().catch(() => setStatus('Tekan tombol putar untuk memulai.'));
     }
     if (scanning) armAudioScan(station);
     fpPlay.textContent = '⏸';
@@ -1922,25 +1504,134 @@
       document.body.classList.remove('player-open');
     });
   }
-  if (fpVol) fpVol.addEventListener('input', () => { ensureAudio().volume = parseFloat(fpVol.value); });
   if (videoClose) videoClose.addEventListener('click', () => { if (scanning) stopScan('Scan dihentikan'); closeVideo(); });
+  if (videoBackdrop) videoBackdrop.addEventListener('click', () => { if (scanning) stopScan('Scan dihentikan'); closeVideo(); });
   if (videoPrev) videoPrev.addEventListener('click', (e) => { e.stopPropagation(); switchVideoBy(-1); });
   if (videoNext) videoNext.addEventListener('click', (e) => { e.stopPropagation(); switchVideoBy(1); });
-  if (videoFav) videoFav.addEventListener('click', (e) => { e.stopPropagation(); toggleVideoFavorite(); });
+
+  // --- Navigasi remote Smart TV ---
+  // Panah D-pad memilih kandidat terdekat secara geometris dari elemen yang
+  // sedang fokus (baris kanal, tombol header, dll). OK/Enter memakai perilaku
+  // bawaan elemen terfokus (baris kanal memutar, tombol ter-klik).
+  // GUI pemutar (header + petunjuk + kontrol bawaan video) otomatis
+  // bersembunyi setelah 3 detik tanpa input, dan muncul lagi pada tombol/
+  // sentuhan berikutnya. Saat jeda/buffering GUI tetap terlihat.
+  let guiHideTimer = null;
+  function tvShowGui() {
+    if (!tvMode || !videoModal || videoModal.hidden) return;
+    videoModal.classList.remove('gui-hidden');
+    if (videoPlayer) videoPlayer.setAttribute('controls', '');
+    if (guiHideTimer) clearTimeout(guiHideTimer);
+    guiHideTimer = setTimeout(() => {
+      guiHideTimer = null;
+      if (!videoModal || videoModal.hidden || !videoPlayer || videoPlayer.paused) return;
+      videoModal.classList.add('gui-hidden');
+      videoPlayer.removeAttribute('controls');
+    }, 3000);
+  }
+  function tvTogglePlayback() {
+    if (!videoPlayer) return;
+    if (videoPlayer.paused) { videoPlayer.play().catch(() => {}); }
+    else videoPlayer.pause();
+  }
+  function tvFocusables() {
+    const els = document.querySelectorAll(
+      'a[href], button, select, input, [tabindex="0"]');
+    const out = [];
+    els.forEach((el) => {
+      if (el.disabled || el.tabIndex < 0) return;
+      if (el.closest('#video-modal')) return;
+      if (el.closest('.donate-modal') && donateModal && donateModal.hidden) return;
+      if (el.closest('.settings-panel') && settingsPanel && !settingsPanel.classList.contains('open')) return;
+      const r = el.getBoundingClientRect();
+      if (r.width <= 0 || r.height <= 0) return;
+      out.push(el);
+    });
+    return out;
+  }
+  function moveTvFocus(dir) {
+    const cands = tvFocusables();
+    if (!cands.length) return;
+    const cur = document.activeElement;
+    const ci = cands.indexOf(cur);
+    if (ci < 0) {
+      const first = cands.find((el) => el.classList && el.classList.contains('row')) || cands[0];
+      first.focus();
+      return;
+    }
+    const r = cur.getBoundingClientRect();
+    const cx = r.left + r.width / 2;
+    const cy = r.top + r.height / 2;
+    let best = null;
+    let bestScore = Infinity;
+    cands.forEach((el) => {
+      if (el === cur) return;
+      const b = el.getBoundingClientRect();
+      const dx = (b.left + b.width / 2) - cx;
+      const dy = (b.top + b.height / 2) - cy;
+      let primary;
+      let perp;
+      if (dir === 'right') { if (dx <= 4) return; primary = dx; perp = Math.abs(dy); }
+      else if (dir === 'left') { if (dx >= -4) return; primary = -dx; perp = Math.abs(dy); }
+      else if (dir === 'down') { if (dy <= 4) return; primary = dy; perp = Math.abs(dx); }
+      else { if (dy >= -4) return; primary = -dy; perp = Math.abs(dx); }
+      const score = primary + perp * 2;
+      if (score < bestScore) { bestScore = score; best = el; }
+    });
+    if (best) best.focus();
+  }
+  if (tvMode) {
+    // Dipanggil TvMainActivity setelah halaman selesai dimuat: requestFocus()
+    // dari sisi native bisa mengembalikan fokus DOM ke elemen pertama
+    // (logo), jadi baris kanal difokuskan lagi dari JS setelahnya.
+    window.__tvFocusRow = () => {
+      const row = document.querySelector('#station-list .row.is-playing')
+        || document.querySelector('#station-list .row');
+      if (row) row.focus();
+    };
+    if (videoPlayer) videoPlayer.disableRemotePlayback = true;
+    document.addEventListener('keydown', () => tvShowGui(), true);
+    document.addEventListener('pointermove', () => tvShowGui(), { passive: true });
+    document.addEventListener('pointerdown', () => tvShowGui(), { passive: true });
+    document.addEventListener('keydown', (e) => {
+      if (e.metaKey || e.ctrlKey || e.altKey) return;
+      if (videoModal && !videoModal.hidden) return; // ditangani handler modal di bawah
+      if (e.key === 'MediaPlayPause' || e.key === 'MediaPlay' || e.key === 'MediaPause') {
+        if (audio && currentStation) { e.preventDefault(); if (audio.paused) audio.play().catch(() => {}); else audio.pause(); }
+        return;
+      }
+      const t = e.target;
+      if (t && t.closest && t.closest('input, select, textarea')) return; // biarkan kursor/grid teks asli
+      const dir = e.key === 'ArrowRight' ? 'right'
+        : e.key === 'ArrowLeft' ? 'left'
+        : e.key === 'ArrowDown' ? 'down'
+        : e.key === 'ArrowUp' ? 'up'
+        : '';
+      if (!dir) return;
+      e.preventDefault();
+      moveTvFocus(dir);
+    });
+  }
   document.addEventListener('keydown', (e) => {
-    // Jangan rebut tombol saat user sedang mengubah kualitas/subtitle lewat select.
-    if (e.target && /^(INPUT|SELECT|TEXTAREA)$/.test(e.target.tagName) &&
-        /^(ArrowLeft|ArrowRight|MediaTrackPrevious|MediaTrackNext|ChannelUp|ChannelDown|f|F)$/.test(e.key)) return;
     if (videoModal && !videoModal.hidden) {
       const k = e.key;
       if (k === 'Escape' || k === 'Backspace' || e.keyCode === 4) { e.preventDefault(); if (scanning) stopScan('Scan dihentikan'); closeVideo(); return; }
+      if (tvMode) {
+        // Remote TV: semua panah & tombol kanal mengganti kanal, OK = play/pause.
+        if (k === 'ArrowUp' || k === 'ChannelUp' || k === 'MediaTrackNext') { e.preventDefault(); switchVideoBy(1); return; }
+        if (k === 'ArrowDown' || k === 'ChannelDown' || k === 'MediaTrackPrevious') { e.preventDefault(); switchVideoBy(-1); return; }
+        if (k === 'MediaPlayPause' || k === 'MediaPlay' || k === 'MediaPause') { e.preventDefault(); tvTogglePlayback(); return; }
+        if ((k === 'Enter' || k === ' ') && (document.activeElement === document.body || document.activeElement === videoPlayer)) {
+          e.preventDefault(); tvTogglePlayback(); return;
+        }
+      }
       if (k === 'ArrowLeft' || k === 'MediaTrackPrevious' || k === 'ChannelDown') { e.preventDefault(); switchVideoBy(-1); return; }
       if (k === 'ArrowRight' || k === 'MediaTrackNext' || k === 'ChannelUp') { e.preventDefault(); switchVideoBy(1); return; }
-      if (k === 'f' || k === 'F') { e.preventDefault(); toggleVideoFavorite(); return; }
     }
   }, true);
   if (videoPlayer) {
     videoPlayer.addEventListener('playing', () => {
+      if (tvMode) tvShowGui();
       if (videoStation) {
         markOnline(videoStation);
         if (bufferStartAt && bufferStartStationId === videoStation.id) {
@@ -1950,9 +1641,8 @@
       }
       clearBufferWatchdog();
       setVideoStatus('Sedang ditonton');
-      if (!scanning && videoStation) scheduleLivePrefetch(videoStation, videoSession);
       if (scanning && videoStation) {
-        setTimeout(() => { if (scanning) advanceScan(); }, 200);
+        setTimeout(() => { if (scanning) advanceScan(); }, 500);
       }
     });
     videoPlayer.addEventListener('waiting', () => {
@@ -1970,10 +1660,12 @@
     videoPlayer.addEventListener('error', () => {
       if (!videoStation || !videoPlayer.getAttribute('src')) return;
       setVideoStatus('Gagal memuat stream. Kanal ditandai offline (bisa geo-blocked/CORS).');
-      markScanBad(videoStation, 'Gagal diputar/geo-blocked');
-      clearBufferWatchdog(); clearScanFailSafe();
+      markOffline(videoStation, 'Gagal diputar di browser ini (bisa geo-blocked/CORS).');
+      excludeStation(videoStation, 'Gagal diputar');
       if (scanning) {
-        setTimeout(() => { if (scanning) advanceScan(); }, 250);
+        setBufferStat(videoStation.id, 10000);
+        clearBufferWatchdog();
+        setTimeout(() => { if (scanning) advanceScan(); }, 350);
       }
     });
   }
@@ -2010,10 +1702,7 @@
     if (!searchInput) return;
     searchQuery = searchInput.value.trim();
     render();
-    if (scroll) {
-      const utama = document.getElementById('utama');
-      if (utama) utama.scrollIntoView({ behavior: 'smooth', block: 'start' });
-    }
+    if (scroll) document.getElementById('utama').scrollIntoView({ behavior: 'smooth', block: 'start' });
   }
   if (searchInput) {
     searchInput.addEventListener('input', () => {
@@ -2023,114 +1712,347 @@
     searchInput.addEventListener('keydown', (e) => {
       if (e.key === 'Enter') { e.preventDefault(); applySearch(true); }
     });
-    const searchBtn = document.querySelector('.search-btn');
-    if (searchBtn) searchBtn.addEventListener('click', () => applySearch(true));
   }
 
-  // --- Refresh manual & otomatis tiap 24 jam ---
+  // --- Refresh manual & otomatis 6 jam ---
   if (refreshBtn) {
     refreshBtn.addEventListener('click', (e) => {
       e.preventDefault(); // jangan pernah reload halaman
       refreshData(true);
+      if (window.TVRadioChannelSource) window.TVRadioChannelSource.check();
     });
   }
-  const THEME_KEY = 'tvradio_theme';
-  function applyTheme(theme, save) {
-    const t = ['dark','win11','mac','ubuntu','minimalis'].includes(theme) ? theme : 'dark';
-    document.body.dataset.theme = t;
-    if (themeSelect) themeSelect.value = t;
-    if (save) try { storeSet(THEME_KEY, t); } catch {}
+  // Mode terang/gelap: class `dark` di <html>, tersimpan di localStorage.
+  // Script kecil di <head> sudah menerapkannya sebelum render pertama.
+  const COLOR_MODE_KEY = 'tvradio_color_mode';
+  function applyColorMode(mode, save) {
+    const dark = mode === 'dark';
+    document.documentElement.classList.toggle('dark', dark);
+    document.querySelectorAll('[data-theme-toggle]').forEach((btn) => {
+      btn.setAttribute('aria-pressed', String(dark));
+      btn.setAttribute('aria-label', dark ? 'Mode gelap aktif — ketuk untuk mode terang' : 'Mode terang aktif — ketuk untuk mode gelap');
+      btn.title = dark ? 'Mode gelap' : 'Mode terang';
+    });
+    if (save) try { localStorage.setItem(COLOR_MODE_KEY, dark ? 'dark' : 'light'); } catch {}
   }
-  applyTheme(storeGet(THEME_KEY) || 'dark', false);
-  if (themeSelect) {
-    themeSelect.addEventListener('change', () => applyTheme(themeSelect.value, true));
+  applyColorMode(document.documentElement.classList.contains('dark') ? 'dark' : 'light', false);
+  document.querySelectorAll('[data-theme-toggle]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      applyColorMode(document.documentElement.classList.contains('dark') ? 'light' : 'dark', true);
+    });
+  });
+  // ===== Panel Admin (PIN) =====
+  const ADMIN_PIN = '170884';
+  const ADMIN_SESSION_KEY = 'tvradio_admin';
+  let adminScanRunning = false;
+  let adminScanStop = false;
+
+  function isAdminUnlocked() {
+    try { return sessionStorage.getItem(ADMIN_SESSION_KEY) === '1'; } catch { return false; }
   }
-  function openSettings(open) {
-    if (!settingsPanel) return;
-    const mobile = window.matchMedia('(max-width: 768px)').matches;
-    if (!mobile) {
-      settingsPanel.classList.remove('open');
-      if (settingsBackdrop) settingsBackdrop.hidden = true;
-      if (settingsFab) settingsFab.setAttribute('aria-expanded','false');
+  function setAdminUnlocked(on) {
+    try {
+      if (on) sessionStorage.setItem(ADMIN_SESSION_KEY, '1');
+      else sessionStorage.removeItem(ADMIN_SESSION_KEY);
+    } catch { /* ignore */ }
+  }
+  function showAdminBody(on) {
+    if (adminLoginBox) adminLoginBox.hidden = !!on;
+    if (adminBody) adminBody.hidden = !on;
+  }
+  function populateAdminCountries() {
+    if (!adminCountry || adminCountry.options.length) return;
+    const codes = Array.from(new Set(stations
+      .map((s) => String(s.country || '').toUpperCase())
+      .filter((c) => /^[A-Z]{2}$/.test(c)))).sort();
+    const names = new Intl.DisplayNames(['id'], { type: 'region' });
+    const options = ['<option value="">Semua Negara</option>'];
+    codes.forEach((code) => {
+      let label = code;
+      try { label = names.of(code) || code; } catch { /* ignore */ }
+      options.push(`<option value="${code}"${code === 'ID' ? ' selected' : ''}>${escapeHtml(label)}</option>`);
+    });
+    adminCountry.innerHTML = options.join('');
+  }
+  function adminLogin() {
+    if (!adminPinInput) return;
+    if (adminPinInput.value.trim() !== ADMIN_PIN) {
+      if (adminLoginMsg) adminLoginMsg.textContent = 'PIN salah. Coba lagi.';
+      adminPinInput.select();
       return;
     }
+    setAdminUnlocked(true);
+    showAdminBody(true);
+    populateAdminCountries();
+    if (adminLoginMsg) adminLoginMsg.textContent = 'Panel admin terbuka.';
+  }
+  function adminLogoutUser() {
+    adminScanStop = true;
+    setAdminUnlocked(false);
+    showAdminBody(false);
+    if (adminPinInput) adminPinInput.value = '';
+    if (adminLoginMsg) adminLoginMsg.textContent = 'Masukkan PIN untuk membuka panel admin.';
+  }
+
+  function probeAdminStream(station, type) {
+    return new Promise((resolve) => {
+      const url = station && station.stream;
+      if (!url) { resolve(false); return; }
+      const media = document.createElement(type === 'tv' ? 'video' : 'audio');
+      media.muted = true;
+      media.preload = 'metadata';
+      media.playsInline = true;
+      media.style.cssText = 'position:fixed;left:-9999px;width:1px;height:1px;opacity:0;pointer-events:none';
+      document.body.appendChild(media);
+      let done = false;
+      let inst = null;
+      const finish = (ok) => {
+        if (done) return;
+        done = true;
+        clearTimeout(timer);
+        try { if (inst) inst.destroy(); } catch { /* ignore */ }
+        try { media.pause(); media.removeAttribute('src'); media.load(); } catch { /* ignore */ }
+        try { media.remove(); } catch { /* ignore */ }
+        resolve(!!ok);
+      };
+      const timer = setTimeout(() => finish(false), 7000);
+      media.addEventListener('loadedmetadata', () => finish(true), { once: true });
+      media.addEventListener('canplay', () => finish(true), { once: true });
+      const isHls = /\.m3u8(\?|$)/i.test(url) || /chunklist/i.test(url);
+      if (isHls && window.Hls && window.Hls.isSupported()) {
+        inst = new window.Hls({
+          startLevel: 0,
+          enableWorker: true,
+          maxBufferLength: 5,
+          maxMaxBufferLength: 10,
+          fragLoadingTimeOut: 6000,
+          manifestLoadingTimeOut: 6000,
+          levelLoadingTimeOut: 6000,
+        });
+        inst.on(window.Hls.Events.MANIFEST_PARSED, () => { capHlsHeight(inst); media.play().catch(() => {}); });
+        inst.on(window.Hls.Events.ERROR, (_, data) => { if (data && data.fatal) finish(false); });
+        inst.loadSource(url);
+        inst.attachMedia(media);
+      } else {
+        media.src = url;
+        media.play().catch(() => {});
+      }
+    });
+  }
+
+  async function startAdminScan() {
+    if (adminScanRunning) {
+      adminScanStop = true;
+      if (adminScanBtn) adminScanBtn.textContent = '⏹ Menghentikan…';
+      return;
+    }
+    const country = adminCountry ? adminCountry.value : '';
+    const checked = document.querySelector('input[name="admin-mode"]:checked');
+    const mode = checked ? checked.value : 'tv';
+    const items = stations.filter((s) =>
+      s.type === mode && (!country || String(s.country || '').toUpperCase() === country));
+    if (!items.length) {
+      if (adminScanStatus) adminScanStatus.textContent = 'Tidak ada kanal untuk negara/jenis ini.';
+      return;
+    }
+    adminScanRunning = true;
+    adminScanStop = false;
+    if (adminScanBtn) { adminScanBtn.classList.add('busy'); adminScanBtn.textContent = '⏹ Hentikan Scan'; }
+    if (adminProgress) adminProgress.hidden = false;
+
+    const total = items.length;
+    let cursor = 0;
+    let done = 0;
+    let online = 0;
+    function updateProgress() {
+      if (adminScanFill) adminScanFill.style.width = Math.round((done / total) * 100) + '%';
+      if (adminScanStatus) {
+        adminScanStatus.textContent = `Scanning ${done}/${total} · ${online} aktif · ${done - online} offline`;
+      }
+    }
+    async function worker() {
+      while (!adminScanStop && cursor < total) {
+        const st = items[cursor++];
+        const ok = await probeAdminStream(st, mode);
+        if (ok) {
+          online++;
+          delete offlineMarks[st.id];
+          delete excludeMarks[st.id];
+        } else {
+          offlineMarks[st.id] = { at: Date.now(), reason: 'Scan admin: stream tidak merespons' };
+        }
+        done++;
+        updateProgress();
+        await new Promise((r) => setTimeout(r, 120));
+      }
+    }
+    await Promise.all([worker(), worker(), worker()]);
+    saveOfflineMarks();
+    saveExcludeMarks();
+    adminScanRunning = false;
+    if (adminScanBtn) { adminScanBtn.classList.remove('busy'); adminScanBtn.textContent = '🔍 Mulai Scan Background'; }
+    if (adminScanStatus) {
+      adminScanStatus.textContent = adminScanStop
+        ? `Scan dihentikan: ${done}/${total} kanal`
+        : `Selesai: ${total} kanal · ${online} aktif · ${total - online} offline`;
+    }
+    refreshStatusUI();
+  }
+
+  function openSettings(open) {
+    if (!settingsPanel) return;
     const on = !!open;
     settingsPanel.classList.toggle('open', on);
     if (settingsBackdrop) settingsBackdrop.hidden = !on;
     if (settingsFab) settingsFab.setAttribute('aria-expanded', String(on));
+    if (on) {
+      if (isAdminUnlocked()) { showAdminBody(true); populateAdminCountries(); }
+      else if (adminPinInput) adminPinInput.focus();
+    }
   }
   if (settingsFab) settingsFab.addEventListener('click', () => openSettings(!settingsPanel || !settingsPanel.classList.contains('open')));
   if (settingsClose) settingsClose.addEventListener('click', () => openSettings(false));
   if (settingsBackdrop) settingsBackdrop.addEventListener('click', () => openSettings(false));
   document.addEventListener('keydown', (e) => { if (e.key === 'Escape') openSettings(false); });
-  window.addEventListener('resize', () => { if (!window.matchMedia('(max-width: 768px)').matches) openSettings(false); });
   openSettings(false);
-  if (scanBtn) {
-    scanBtn.addEventListener('click', (e) => {
-      e.preventDefault();
-      startScan();
+  if (adminLoginBtn) adminLoginBtn.addEventListener('click', adminLogin);
+  if (adminPinInput) adminPinInput.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); adminLogin(); } });
+  if (adminScanBtn) adminScanBtn.addEventListener('click', (e) => { e.preventDefault(); startAdminScan(); });
+  if (adminLogout) adminLogout.addEventListener('click', adminLogoutUser);
+  if (adminNotifPublish) {
+    adminNotifPublish.addEventListener('click', () => {
+      const text = adminNotif ? adminNotif.value.trim() : '';
+      if (!text) { toast('Isi teks notifikasi terlebih dahulu'); return; }
+      if (window.TVRadioExtras) window.TVRadioExtras.publishNotice(text);
+      if (adminNotif) adminNotif.value = '';
+      toast('Notifikasi diterbitkan');
     });
   }
-  if (rescanBtn) {
-    rescanBtn.addEventListener('click', (e) => {
-      e.preventDefault();
-      startFullScan();
+  if (adminNotifClear) {
+    adminNotifClear.addEventListener('click', () => {
+      if (window.TVRadioExtras) window.TVRadioExtras.clearNotice();
+      toast('Notifikasi dihapus');
     });
   }
-  if (scanModeSelect) {
-    scanModeSelect.value = scanPreview ? 'preview' : 'progress';
-    scanModeSelect.addEventListener('change', () => setScanPreview(scanModeSelect.value, true));
+  if (isAdminUnlocked()) showAdminBody(true);
+  function syncCategoryFilter() {
+    if (!filterTabs) return;
+    const hasId = !countryFilters.length || countryFilters.includes('ID');
+    const entries = filterTabs.tagName === 'SELECT'
+      ? Array.from(filterTabs.options)
+      : Array.from(filterTabs.querySelectorAll('[data-filter]'));
+    entries.forEach((entry) => {
+      const value = entry.value || entry.dataset.filter;
+      if ((value === 'nasional' || value === 'regional') && 'disabled' in entry) {
+        entry.disabled = !hasId;
+      }
+    });
+    if (!hasId && (pageFilter === 'nasional' || pageFilter === 'regional')) {
+      pageFilter = 'all';
+      if (filterTabs.tagName === 'SELECT') filterTabs.value = pageFilter;
+    }
   }
-  function populateRadioCountries() {
-    if (!radioCountry || isTv) return;
-    const names = new Intl.DisplayNames(['id'], { type: 'region' });
+
+  function syncModeLinks() {
+    document.querySelectorAll('.mode-btn').forEach((link) => {
+      const u = new URL(link.getAttribute('href'), location.href);
+      if (countryFilters.length) u.searchParams.set('country', countryFilters.join(','));
+      else u.searchParams.delete('country');
+      link.href = u.pathname + u.search;
+    });
+    syncCategoryFilter();
+  }
+  syncModeLinks();
+
+  // --- Pilih negara lewat pop-up bendera ---
+  const countryEntries = (() => {
     const counts = new Map();
-    stations.filter(s => s.type === 'radio').forEach(s => {
-      const c = String(s.country || '').toUpperCase();
-      if (/^[A-Z]{2}$/.test(c)) counts.set(c, (counts.get(c)||0)+1);
+    stations.forEach((s) => {
+      const code = String(s.country || '').toUpperCase();
+      if (/^[A-Z]{2}$/.test(code)) counts.set(code, (counts.get(code) || 0) + 1);
     });
-    const entries = Array.from(counts.entries()).map(([code,n]) => {
-      let name = code; try { name = names.of(code) || code; } catch {}
-      return {code,name,n};
-    }).sort((a,b)=>a.name.localeCompare(b.name,'id'));
-    radioCountry.innerHTML = '<option value="">Semua negara</option>';
-    entries.forEach(e => {
-      const opt = document.createElement('option');
-      opt.value = e.code; opt.textContent = `${e.name} (${e.n})`;
-      radioCountry.appendChild(opt);
-    });
-    if (countryFilters.length === 1) radioCountry.value = countryFilters[0];
-    else radioCountry.value = '';
+    const names = new Intl.DisplayNames(['id'], { type: 'region' });
+    return Array.from(counts.entries()).map(([code, n]) => {
+      let name = code;
+      try { name = names.of(code) || code; } catch { /* ignore */ }
+      return { code, name, n };
+    }).sort((a, b) => a.name.localeCompare(b.name, 'id'));
+  })();
+
+  function applyCountryFilters(next) {
+    countryFilters = Array.from(new Set(next.map((c) => String(c).toUpperCase()).filter(Boolean)));
+    try { localStorage.setItem('tvradio_country', countryFilters.join(',')); } catch { /* ignore */ }
+    const url = new URL(location.href);
+    if (countryFilters.length) url.searchParams.set('country', countryFilters.join(','));
+    else url.searchParams.delete('country');
+    history.replaceState({}, '', url);
+    syncModeLinks();
+    render(); renderProvinsi();
+    renderCountryPicker();
   }
-  if (radioCountry) {
-    radioCountry.addEventListener('change', () => {
-      const v = String(radioCountry.value || '').toUpperCase();
-      countryFilters = v ? [v] : [];
-      try { storeSet('tvradio_country', countryFilters.join(',')); } catch {}
-      render();
-    });
+  function renderCountryPicker() {
+    if (!countryPopList) return;
+    const q = (countryPopSearch?.value || '').toLowerCase().trim();
+    const frag = document.createDocumentFragment();
+    countryEntries.filter((e) => !q || e.name.toLowerCase().includes(q) || e.code.toLowerCase().includes(q))
+      .forEach((e) => {
+        const lab = document.createElement('label');
+        lab.className = 'country-pop-item';
+        const cb = document.createElement('input');
+        cb.type = 'checkbox';
+        cb.value = e.code;
+        cb.checked = countryFilters.includes(e.code);
+        cb.addEventListener('change', () => {
+          const next = cb.checked
+            ? [...countryFilters, e.code]
+            : countryFilters.filter((c) => c !== e.code);
+          applyCountryFilters(next);
+        });
+        const span = document.createElement('span');
+        span.textContent = `${flagEmoji(e.code)} ${e.name} (${e.n})`;
+        lab.append(cb, span);
+        frag.appendChild(lab);
+      });
+    countryPopList.replaceChildren(frag);
   }
-  if (countryClear) {
-    countryClear.addEventListener('click', () => {
-      countryFilters = [];
-      if (radioCountry) radioCountry.value = '';
-      try { storeSet('tvradio_country', ''); } catch {}
-      const url = new URL(location.href); url.searchParams.delete('country'); history.replaceState({}, '', url);
-      render();
-    });
+  function openCountryPicker() {
+    if (!countryPop) return;
+    countryPop.hidden = false;
+    countryBtn?.setAttribute('aria-expanded', 'true');
+    if (countryPopSearch) countryPopSearch.value = '';
+    renderCountryPicker();
+    countryPopSearch?.focus();
   }
-  if (viewToggle) {
-    viewToggle.addEventListener('click', () => {
-      gridView = !gridView;
-      try { storeSet(VIEW_KEY, gridView ? 'grid' : 'list'); } catch { /* ignore */ }
-      applyView();
-    });
+  function closeCountryPicker() {
+    if (!countryPop) return;
+    countryPop.hidden = true;
+    countryBtn?.setAttribute('aria-expanded', 'false');
   }
+  countryBtn?.addEventListener('click', () => {
+    if (countryPop?.hidden) openCountryPicker();
+    else closeCountryPicker();
+  });
+  countryPopSearch?.addEventListener('input', renderCountryPicker);
+  countryPopAll?.addEventListener('click', () => {
+    const q = (countryPopSearch?.value || '').toLowerCase().trim();
+    const visible = countryEntries
+      .filter((e) => !q || e.name.toLowerCase().includes(q) || e.code.toLowerCase().includes(q))
+      .map((e) => e.code);
+    applyCountryFilters([...countryFilters, ...visible]);
+  });
+  countryPopNone?.addEventListener('click', () => applyCountryFilters([]));
+  countryPopClose?.addEventListener('click', closeCountryPicker);
+  document.addEventListener('click', (e) => {
+    if (countryPop && !countryPop.hidden && !e.target.closest('.country-group')) closeCountryPicker();
+  });
+  document.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape' && countryPop && !countryPop.hidden) closeCountryPicker();
+  });
   if (hideOfflineInput) {
     hideOfflineInput.checked = hideOffline;
     hideOfflineInput.addEventListener('change', () => {
       hideOffline = hideOfflineInput.checked;
-      try { storeSet(HIDE_KEY, hideOffline ? 'true' : 'false'); } catch { /* ignore */ }
+      try { localStorage.setItem(HIDE_KEY, hideOffline ? 'true' : 'false'); } catch { /* ignore */ }
       render();
     });
   }
@@ -2138,41 +2060,8 @@
     autoNextInput.checked = autoNextOnBuffer;
     autoNextInput.addEventListener('change', () => {
       autoNextOnBuffer = autoNextInput.checked;
-      try { storeSet(AUTO_NEXT_KEY, autoNextOnBuffer ? 'true' : 'false'); } catch { /* ignore */ }
+      try { localStorage.setItem(AUTO_NEXT_KEY, autoNextOnBuffer ? 'true' : 'false'); } catch { /* ignore */ }
     });
-  }
-
-  // --- Urutkan kanal TV ---
-  if (sortGroup) {
-    sortGroup.querySelectorAll('.sort-btn').forEach((btn) => {
-      btn.addEventListener('click', () => applySort(btn.dataset.sort || 'name'));
-    });
-    syncSortUI();
-  }
-
-  // --- Cache video size ---
-  function setCacheSize(value, notify) {
-    const size = normalizeCacheSize(String(value));
-    if (size !== 'off' && !videoCacheSupported()) {
-      cacheSize = 'off'; cacheVideo = false;
-      if (cacheSizeSelect) cacheSizeSelect.value = 'off';
-      if (notify) toast('Cache video tidak didukung di perangkat ini');
-      return false;
-    }
-    cacheSize = size;
-    cacheVideo = CACHE_PRESETS[cacheSize].enabled;
-    if (!cacheVideo) abortPrefetch();
-    if (cacheSizeSelect) cacheSizeSelect.value = cacheSize;
-    try { storeSet(CACHE_KEY, cacheSize); } catch { /* ignore */ }
-    if (notify) {
-      const label = { off: 'Off', small: 'Kecil', medium: 'Sedang', large: 'Besar' }[cacheSize] || cacheSize;
-      toast(cacheSize === 'off' ? 'Cache video nonaktif' : `Cache video: ${label}`);
-    }
-    return true;
-  }
-  if (cacheSizeSelect) {
-    cacheSizeSelect.value = cacheSize;
-    cacheSizeSelect.addEventListener('change', () => setCacheSize(cacheSizeSelect.value, true));
   }
 
   // --- Donasi DANA ---
@@ -2230,53 +2119,54 @@
     });
   }
 
+  // --- Mobile nav ---
+  if (navToggle && navMenu) {
+    const closeNav = () => {
+      navMenu.classList.remove('open');
+      navToggle.setAttribute('aria-expanded', 'false');
+    };
+    navToggle.addEventListener('click', () => {
+      const open = navMenu.classList.toggle('open');
+      navToggle.setAttribute('aria-expanded', String(open));
+    });
+    navMenu.querySelectorAll('a').forEach((a) => a.addEventListener('click', closeNav));
+    const navClose = navMenu.querySelector('.nav-close');
+    if (navClose) navClose.addEventListener('click', closeNav);
+    navMenu.addEventListener('click', (e) => {
+      if (e.target === navMenu || e.target.tagName === 'UL') closeNav();
+    });
+    document.addEventListener('keydown', (e) => {
+      if (e.key === 'Escape' && navMenu.classList.contains('open')) closeNav();
+    });
+  }
+
+  // --- Sumber kanal eksternal (diterapkan hanya setelah persetujuan user) ---
+  window.addEventListener('tvradio:source-updated', (event) => {
+    event.preventDefault(); // notifikasi ditangani di sini, bukan oleh channel-source.js
+    const before = stations.length;
+    stations = mergeSourceChannels(stations);
+    render();
+    renderProvinsi();
+    updateInfoBar();
+    toast(`${stations.length - before} kanal dari ${event.detail.name} ditambahkan`);
+  });
+  stations = mergeSourceChannels(stations);
+
   // --- Init ---
   render();
-  populateRadioCountries();
+  renderProvinsi();
   loadAlternatives();
   applyView();
   updateInfoBar();
   window.TVRadio = {
     page,
     refresh: () => refreshData(true),
-    rescan: () => startFullScan(),
-    stopScan: () => stopScan(),
-    getScanState: () => ({ scanning, total: scanQueue.length, index: scanIndex, owner: scanOwnerBtn ? scanOwnerBtn.id : null }),
     getStations: () => stations,
     statusOf,
-    setView: (mode) => {
-      gridView = mode === 'grid';
-      applyView();
-    },
     setHideOffline: (value) => {
       hideOffline = Boolean(value);
       if (hideOfflineInput) hideOfflineInput.checked = hideOffline;
       render();
-    },
-    setSort: (value) => applySort(value),
-    getSort: () => tvSort,
-    getQuality: () => qualityPref,
-    setQuality: (value) => {
-      qualityPref = normalizeQualityPref(value);
-      try { storeSet(QUALITY_KEY, qualityPref); } catch { /* ignore */ }
-      applyQualityPref();
-      return qualityPref;
-    },
-    isFavorite,
-    toggleFavoriteVideo: toggleVideoFavorite,
-    setCacheVideo: (value) => setCacheSize(value === true ? 'medium' : value === false ? 'off' : value, false),
-    getCacheVideo: () => cacheVideo,
-    setCacheSize: (value) => setCacheSize(value, false),
-    getCacheSize: () => cacheSize,
-    cacheInfo: async () => {
-      if (!videoCacheSupported()) return { supported: false, entries: 0 };
-      const cache = await openVideoCache();
-      const keys = await cache.keys();
-      return { supported: true, entries: keys.length };
-    },
-    clearCache: async () => {
-      if (!videoCacheSupported()) return false;
-      try { return await caches.delete(VIDEO_CACHE_NAME); } catch { return false; }
     },
     openDonate,
   };
